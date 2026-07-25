@@ -27,7 +27,32 @@ plt.rcParams.update({
     "axes.spines.right": False, "savefig.bbox": "tight",
 })
 COLORS = {"actual": "#222222", "tft": "#0072B2", "baseline": "#D55E00",
-          "event": "#CC79A7", "band": "#0072B2"}
+          "event": "#CC79A7", "band": "#0072B2",
+          "note": "#444444", "muted": "#666666", "rule": "#888888",
+          "grey1": "#999999", "grey2": "#BBBBBB", "ink": "black"}
+
+# Slide deck is dark, so --dark redraws on a transparent background with
+# brightened lines. Same data, same code paths, only the palette changes.
+DARK = {"actual": "#F2F2F2", "tft": "#4FC3F7", "baseline": "#FFAB4A",
+        "event": "#F48FB1", "band": "#4FC3F7",
+        "note": "#D5D5D5", "muted": "#B4B4B4", "rule": "#A0A0A0",
+        "grey1": "#9E9E9E", "grey2": "#6D6D6D", "ink": "white"}
+
+
+def apply_theme(dark: bool) -> None:
+    if not dark:
+        return
+    COLORS.update(DARK)
+    fg, muted = "#EAEAEA", "#9E9E9E"
+    plt.rcParams.update({
+        "savefig.transparent": True, "font.size": 10,
+        "text.color": fg, "axes.labelcolor": fg, "axes.titlecolor": fg,
+        "axes.edgecolor": muted, "xtick.color": fg, "ytick.color": fg,
+        "grid.color": muted, "grid.alpha": 0.25,
+        "figure.facecolor": "none", "axes.facecolor": "none",
+        "legend.facecolor": "#1E1E1E", "legend.edgecolor": muted,
+        "legend.framealpha": 0.85, "legend.labelcolor": fg,
+    })
 
 
 def fig_daily_series(daily, cfg, out: Path):
@@ -42,14 +67,14 @@ def fig_daily_series(daily, cfg, out: Path):
     ax.axvspan(cs, ce, color="grey", alpha=0.16, lw=0)
     ymax = daily["total_incidents"].max()
     ax.annotate("COVID-19 campus closure", xy=(cs + (ce - cs) / 2, ymax * 0.93),
-                ha="center", fontsize=8.5, color="#444444")
+                ha="center", fontsize=8.5, color=COLORS["note"])
 
     n_train, n_val_end = chronological_split(
         daily, cfg["split"]["train_frac"], cfg["split"]["val_frac"])
     for pos, lab in [(n_train, "train/val"), (n_val_end, "val/test")]:
-        ax.axvline(daily["date"].iloc[pos], color="#888888", ls="--", lw=1)
+        ax.axvline(daily["date"].iloc[pos], color=COLORS["rule"], ls="--", lw=1)
         ax.annotate(lab, xy=(daily["date"].iloc[pos], ymax * 0.55), rotation=90,
-                    fontsize=7.5, color="#666666", ha="right", va="top")
+                    fontsize=7.5, color=COLORS["muted"], ha="right", va="top")
 
     ax.set_xlabel("Date")
     ax.set_ylabel("Incidents per day")
@@ -107,7 +132,9 @@ def fig_forecast_vs_actual(pred_dir, daily, out: Path):
     ax.set_title("One-day-ahead forecast vs actual over a test window"
                  + (" containing a home football game" if had_event else ""))
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %d"))
-    ax.legend(loc="upper left", fontsize=8, ncol=2, framealpha=0.9)
+    # Below the axes: in-plot legends land on top of the event spikes.
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=4,
+              fontsize=8, frameon=False)
     fig.savefig(out)
     plt.close(fig)
     print(f"  {out.name}")
@@ -122,8 +149,8 @@ def fig_event_effect(daily, out: Path):
                       "total_incidents"]
     groups = [
         (f"Home game\n(n={len(game)})", game, COLORS["event"]),
-        (f"Non-game fall Sat\n(n={len(fall_sat)})", fall_sat, "#999999"),
-        (f"All other days\n(n={len(other)})", other, "#BBBBBB"),
+        (f"Non-game fall Sat\n(n={len(fall_sat)})", fall_sat, COLORS["grey1"]),
+        (f"All other days\n(n={len(other)})", other, COLORS["grey2"]),
     ]
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 3.6),
@@ -135,17 +162,24 @@ def fig_event_effect(daily, out: Path):
         patch.set_facecolor(g[2])
         patch.set_alpha(0.75)
     for m in bp["medians"]:
-        m.set_color("black")
+        m.set_color(COLORS["ink"])
+    for part in ("whiskers", "caps"):
+        for line in bp[part]:
+            line.set_color(COLORS["actual"])
     ax1.set_ylabel("Incidents per day")
     ax1.set_title("Incident volume by day type")
 
     means = [g[1].mean() for g in groups]
-    bars = ax2.bar([g[0] for g in groups], means, color=[g[2] for g in groups], alpha=0.85)
+    bars = ax2.bar([g[0] for g in groups], means, color=[g[2] for g in groups],
+                   alpha=0.85, width=0.62)
     for bar, m in zip(bars, means):
         ax2.annotate(f"{m:.2f}", xy=(bar.get_x() + bar.get_width() / 2, m),
                      xytext=(0, 3), textcoords="offset points", ha="center", fontsize=9)
     ax2.set_ylabel("Mean incidents per day")
-    lift = means[0] / means[2] - 1
+    ax2.tick_params(axis="x", labelsize=8)
+    # Against all non-game days, matching the figure quoted in the README.
+    non_game = daily.loc[daily["ev_football"] == 0, "total_incidents"].mean()
+    lift = means[0] / non_game - 1
     ax2.set_title(f"Mean volume ({lift * 100:+.0f}% on game days)")
     fig.suptitle("The event signal the model is asked to learn", y=1.02, fontsize=10)
     fig.savefig(out)
@@ -164,7 +198,8 @@ def fig_variable_importance(results_dir: Path, out: Path):
         print("  [skip] fig4: no encoder/decoder importances")
         return
 
-    fig, axes = plt.subplots(1, len(blocks), figsize=(5.6 * len(blocks), 4.2))
+    fig, axes = plt.subplots(1, len(blocks), figsize=(5.6 * len(blocks), 4.2),
+                             gridspec_kw={"wspace": 0.42})
     axes = np.atleast_1d(axes)
     for ax, block in zip(axes, blocks):
         sub = vi[vi["block"] == block].nlargest(12, "importance").iloc[::-1]
@@ -192,7 +227,7 @@ def fig_attention(results_dir: Path, out: Path):
     ax.fill_between(att["position"], 0, att["attention"], color=COLORS["tft"], alpha=0.2)
     for lag in (-7, -14, -21, -28):
         if lag >= att["position"].min():
-            ax.axvline(lag, color="#999999", ls=":", lw=0.9)
+            ax.axvline(lag, color=COLORS["rule"], ls=":", lw=0.9)
     ax.set_xlabel("Encoder position relative to forecast origin (days)")
     ax.set_ylabel("Mean attention")
     ax.set_title("TFT temporal attention (dotted lines mark weekly lags)")
@@ -204,20 +239,24 @@ def fig_attention(results_dir: Path, out: Path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--config", default=None)
+    ap.add_argument("--dark", action="store_true",
+                    help="transparent background, light text, for the slide deck")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
     results_dir = Path(cfg["paths"]["results_dir"])
     pred_dir = Path(cfg["paths"]["predictions_dir"])
-    results_dir.mkdir(parents=True, exist_ok=True)
+    apply_theme(args.dark)
+    out_dir = results_dir / "dark" if args.dark else results_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
     daily = load_daily(cfg)
 
-    print("Figures:")
-    fig_daily_series(daily, cfg, results_dir / "fig1_daily_series.png")
-    fig_forecast_vs_actual(pred_dir, daily, results_dir / "fig2_forecast_vs_actual.png")
-    fig_event_effect(daily, results_dir / "fig3_event_effect.png")
-    fig_variable_importance(results_dir, results_dir / "fig4_variable_importance.png")
-    fig_attention(results_dir, results_dir / "fig5_attention.png")
+    print(f"Figures -> {out_dir.name}/" if args.dark else "Figures:")
+    fig_daily_series(daily, cfg, out_dir / "fig1_daily_series.png")
+    fig_forecast_vs_actual(pred_dir, daily, out_dir / "fig2_forecast_vs_actual.png")
+    fig_event_effect(daily, out_dir / "fig3_event_effect.png")
+    fig_variable_importance(results_dir, out_dir / "fig4_variable_importance.png")
+    fig_attention(results_dir, out_dir / "fig5_attention.png")
 
 
 if __name__ == "__main__":
