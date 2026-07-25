@@ -232,6 +232,41 @@ def attach_events(daily: pd.DataFrame, events_csv: str) -> tuple[pd.DataFrame, s
     return daily, "calendar"
 
 
+WEATHER_COLUMNS = ["temp_max_f", "temp_min_f", "temp_mean_f",
+                   "precip_in", "snowfall_in", "wind_max_mph"]
+
+
+def attach_weather(daily: pd.DataFrame, weather_csv: Path) -> tuple[pd.DataFrame, str]:
+    """Left-join daily weather as past-observed covariates.
+
+    Weather is *observed*, not known-future: at true inference time a forecast
+    would substitute, as the proposal describes. Keeping it out of the
+    known-future block is what makes the event-calendar comparison honest --
+    only the calendar is genuinely knowable in advance.
+    """
+    if not weather_csv.exists():
+        print(f"  [weather] {weather_csv.name} not found -- continuing without it")
+        for c in WEATHER_COLUMNS:
+            daily[c] = 0.0
+        daily["has_weather"] = 0
+        return daily, "absent"
+
+    wx = pd.read_csv(weather_csv, parse_dates=["date"])
+    daily = daily.merge(wx[["date"] + WEATHER_COLUMNS], on="date", how="left")
+
+    n_missing = int(daily[WEATHER_COLUMNS].isna().any(axis=1).sum())
+    if n_missing:
+        print(f"  [weather] {n_missing} days missing; forward/back filling")
+        daily[WEATHER_COLUMNS] = daily[WEATHER_COLUMNS].ffill().bfill()
+    daily["has_weather"] = 1
+    # Derived flags: precipitation and cold are the plausible mechanisms for
+    # suppressing outdoor activity, so give the model them directly.
+    daily["is_rainy"] = (daily["precip_in"] > 0.1).astype(int)
+    daily["is_freezing"] = (daily["temp_min_f"] < 32).astype(int)
+    print(f"  [weather] joined {weather_csv.name} ({len(WEATHER_COLUMNS)} columns)")
+    return daily, "joined"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--config", default=None)
@@ -249,17 +284,28 @@ def main():
     daily = build_daily_frame(incidents)
     daily = add_calendar_features(daily, dcfg["covid_start"], dcfg["covid_end"])
     daily, mode = attach_events(daily, dcfg["events_csv"])
+    weather_csv = Path(dcfg["raw_csv"]).parent / "weather_daily.csv"
+    daily, wx_mode = attach_weather(daily, weather_csv)
 
     out = Path(dcfg["daily_csv"])
     out.parent.mkdir(parents=True, exist_ok=True)
     daily.to_csv(out, index=False)
 
     span = f"{daily['date'].min():%Y-%m-%d} to {daily['date'].max():%Y-%m-%d}"
-    print(f"\nWrote {out} -- {len(daily):,} days ({span}), event mode: {mode}")
+    print(f"\nWrote {out} -- {len(daily):,} days ({span})")
+    print(f"  events: {mode}, weather: {wx_mode}, {daily.shape[1]} columns")
     print(f"  mean {daily.total_incidents.mean():.2f}/day, "
           f"median {daily.total_incidents.median():.0f}, "
           f"max {daily.total_incidents.max()}, "
           f"{int((daily.total_incidents == 0).sum())} zero days")
+
+    # Sanity check the effect the whole project rests on.
+    if daily["ev_football"].sum() > 0:
+        on = daily.loc[daily.ev_football == 1, "total_incidents"].mean()
+        off = daily.loc[daily.ev_football == 0, "total_incidents"].mean()
+        n = int(daily.ev_football.sum())
+        print(f"  home football days (n={n}): {on:.2f}/day vs {off:.2f} otherwise "
+              f"({(on / off - 1) * 100:+.0f}%)")
 
 
 if __name__ == "__main__":
