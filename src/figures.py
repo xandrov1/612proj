@@ -43,15 +43,15 @@ def apply_theme(dark: bool) -> None:
     if not dark:
         return
     COLORS.update(DARK)
-    fg, muted = "#EAEAEA", "#9E9E9E"
+    fg, muted, bg = "#EAEAEA", "#9E9E9E", "#262626"
     plt.rcParams.update({
-        "savefig.transparent": True, "font.size": 10,
+        "savefig.transparent": False, "font.size": 10,
         "text.color": fg, "axes.labelcolor": fg, "axes.titlecolor": fg,
         "axes.edgecolor": muted, "xtick.color": fg, "ytick.color": fg,
         "grid.color": muted, "grid.alpha": 0.25,
-        "figure.facecolor": "none", "axes.facecolor": "none",
-        "legend.facecolor": "#1E1E1E", "legend.edgecolor": muted,
-        "legend.framealpha": 0.85, "legend.labelcolor": fg,
+        "figure.facecolor": bg, "axes.facecolor": bg,
+        "legend.facecolor": bg, "legend.edgecolor": muted,
+        "legend.framealpha": 1.0, "legend.labelcolor": fg,
     })
 
 
