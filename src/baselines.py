@@ -1,20 +1,14 @@
-"""
-Stage 4: benchmark forecasters.
+"""Benchmark forecasters, on the same rolling-origin protocol as the TFT.
 
-Two baselines, both evaluated with the same rolling-origin protocol as the
-neural models:
+  seasonal_naive  day t+h predicted by t+h-7. For h in 1..7 that day is always
+                  at or before the origin, so nothing leaks.
+  holt_winters    additive, weekly seasonality, refit per origin on a trailing
+                  window.
+  sarimax         SARIMA(1,0,1)(1,0,1,7), fit once on train then advanced with
+                  append(refit=False).
 
-  seasonal_naive -- prediction for day t+h is the observed count at t+h-7
-                    ("same day last week"). For h in 1..7 the referenced day is
-                    always at or before the origin, so no future leaks in.
-  holt_winters   -- additive Holt-Winters with weekly seasonality, refit on a
-                    rolling trailing window at each origin.
-  sarimax        -- SARIMA(1,0,1)(1,0,1,7), fit once on train+val then advanced
-                    with append(refit=False), which is the efficient standard
-                    way to run a fixed-parameter state-space model forward.
-
-Both point forecasters get prediction intervals from their own validation
-residuals so they can be scored on pinball loss alongside the quantile models.
+Both point forecasters get intervals from their own validation residuals so
+they can be scored on pinball loss too.
 """
 import argparse
 import sys
@@ -51,8 +45,7 @@ def holt_winters_point(series: np.ndarray, origin_pos: int, horizon: int,
 
     start = max(0, origin_pos + 1 - window)
     history = series[start:origin_pos + 1].astype(float)
-    # Additive (not multiplicative) seasonality: the series contains true zeros,
-    # which multiplicative seasonality cannot represent.
+    # Additive, not multiplicative: the series contains true zeros.
     model = ExponentialSmoothing(
         history, trend="add", seasonal="add", seasonal_periods=period,
         initialization_method="estimated",
@@ -78,7 +71,7 @@ def _collect(series, positions, dates, horizon, point_fn):
 
 
 def _finalize(df_val: pd.DataFrame, df_test: pd.DataFrame, quantiles) -> list:
-    """Calibrate intervals on validation residuals, apply to test forecasts."""
+    """Calibrate on validation residuals, apply to test forecasts."""
     df_val = df_val.assign(error=df_val["actual"] - df_val["point"])
     offsets = residual_quantiles_by_horizon(df_val, quantiles)
 
@@ -86,7 +79,7 @@ def _finalize(df_val: pd.DataFrame, df_test: pd.DataFrame, quantiles) -> list:
     for _, r in df_test.iterrows():
         off = offsets.get(int(r["horizon"]), {q: 0.0 for q in quantiles})
         qs = [max(0.0, r["point"] + off[q]) for q in quantiles]
-        qs = sorted(qs)  # enforce monotone quantiles after clipping at zero
+        qs = sorted(qs)  # keep quantiles monotone after clipping at zero
         rows.append([
             r["origin_date"], r["target_date"], int(r["horizon"]), r["actual"],
             qs[0], qs[1], qs[2],
@@ -95,7 +88,7 @@ def _finalize(df_val: pd.DataFrame, df_test: pd.DataFrame, quantiles) -> list:
 
 
 def run_baseline(name, daily, cfg, point_fn_factory):
-    """Fit on val for calibration, forecast the test span, write predictions."""
+    """Forecast the test span and write predictions."""
     horizon = cfg["model"]["horizon_days"]
     quantiles = cfg["model"]["quantiles"]
     n_train, n_val_end = chronological_split(
@@ -170,8 +163,7 @@ def run_sarimax(daily, cfg):
     dates = daily["date"].dt.strftime("%Y-%m-%d").to_numpy()
 
     t0 = time.perf_counter()
-    # Parameters are estimated on training data only; the test span is never
-    # used to choose them.
+    # Estimated on training data only.
     base = SARIMAX(
         series[:n_train], order=(1, 0, 1), seasonal_order=(1, 0, 1, period),
         trend="c", enforce_stationarity=False, enforce_invertibility=False,
@@ -181,16 +173,15 @@ def run_sarimax(daily, cfg):
     def forecast_at(res, origin_pos):
         return list(np.asarray(res.forecast(horizon), dtype=float))
 
-    # Walk forward: extend the state with observed data, never refitting.
+    # Walk forward, extending the state without refitting.
     recs_val, recs_test = [], []
     res = base
     for origin_pos in range(n_train - 1, len(daily) - horizon):
         if origin_pos > n_train - 1:
             res = res.append(series[origin_pos:origin_pos + 1], refit=False)
         preds = forecast_at(res, origin_pos)
-        # Bucket exactly as run_baseline does, so every model is scored on an
-        # identical set of (origin, horizon) pairs. Origins in the gap between
-        # the two windows are advanced through but not scored.
+        # Bucket as run_baseline does, so all models share an identical set of
+        # (origin, horizon) pairs. Gap origins are advanced but not scored.
         if origin_pos >= n_val_end - 1:
             bucket = recs_test
         elif origin_pos < n_val_end - horizon:

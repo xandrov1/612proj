@@ -8,14 +8,10 @@ Each incident spans two <tr> rows in the table body:
   Row 1: case number | date occurred | report date | crime type | disposition
   Row 2: single <td> (often colspan) containing just the location text
 
-Verified against the live site: one table per month page, no pagination, and
-data rows == location rows exactly for every month sampled 2017-2026.
-Month pages spill across boundaries (the Apr 2022 page carries two 05/01
-report dates); this is expected and is handled downstream by grouping on the
-parsed report_date rather than on the page the row came from.
-
-Months with no data (2016-12 and earlier) return HTTP 200 with no table, so
-they are caught by the `table is None` branch, not by the status-code guard.
+One table per page, no pagination. Month pages spill across boundaries (Apr
+2022 carries two 05/01 report dates), handled downstream by grouping on the
+parsed report_date. Months with no data return HTTP 200 with no table, so
+they're caught by `table is None`, not by the status-code guard.
 """
 import time
 import csv

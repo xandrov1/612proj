@@ -1,13 +1,10 @@
-"""
-Stage 7: figures for the report, written to results/.
+"""Figures for the report, written to results/.
 
-  fig1_daily_series.png       full nine-year daily series with the COVID dip
-  fig2_forecast_vs_actual.png test-window forecast with the 80% interval shaded,
-                              chosen to span a home football Saturday
-  fig3_event_effect.png       incident distribution on game days vs comparable
-                              non-game days -- the novelty claim in one panel
-  fig4_variable_importance.png TFT encoder/decoder variable importances
-  fig5_attention.png          mean attention by encoder position
+  fig1  nine-year daily series with the COVID dip
+  fig2  test-window forecast, 80% interval shaded, spanning a home game
+  fig3  game days vs comparable non-game days
+  fig4  TFT encoder/decoder variable importances
+  fig5  mean attention by encoder position
 """
 import argparse
 import sys
@@ -65,7 +62,7 @@ def fig_daily_series(daily, cfg, out: Path):
 
 
 def _pick_window(preds, daily, span_days=45):
-    """Choose a test window containing a home football game, if one exists."""
+    """Pick a test window containing a home game, if one exists."""
     events = set(daily.loc[daily["ev_any"] == 1, "date"])
     h1 = preds[preds["horizon"] == 1].sort_values("target_date")
     hits = [d for d in h1["target_date"] if d in events]
@@ -117,7 +114,7 @@ def fig_forecast_vs_actual(pred_dir, daily, out: Path):
 
 
 def fig_event_effect(daily, out: Path):
-    """Game days vs non-game fall Saturdays vs all other days."""
+    """Game days vs non-game fall Saturdays vs everything else."""
     game = daily.loc[daily["ev_football"] == 1, "total_incidents"]
     fall_sat = daily.loc[(daily["is_fall_saturday"] == 1) & (daily["ev_football"] == 0),
                          "total_incidents"]
@@ -131,7 +128,7 @@ def fig_event_effect(daily, out: Path):
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 3.6),
                                    gridspec_kw={"width_ratios": [1.1, 1]})
-    # `tick_labels` replaced the old `labels` kwarg in matplotlib 3.9+.
+    # `labels` became `tick_labels` in matplotlib 3.9.
     bp = ax1.boxplot([g[1] for g in groups], tick_labels=[g[0] for g in groups],
                      patch_artist=True, widths=0.6, showfliers=False)
     for patch, g in zip(bp["boxes"], groups):

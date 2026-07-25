@@ -1,29 +1,15 @@
-"""
-Stage 5: Temporal Fusion Transformer for daily incident volume.
+"""Temporal Fusion Transformer for daily incident volume.
 
-Adapted from the Temporal Fusion Transformer of Lim et al. (2021) via the
-open-source `pytorch-forecasting` implementation, as declared in the proposal.
-What we adapt rather than inherit:
+Adapted from Lim et al. (2021) via pytorch-forecasting. 90-day encoder, 7-day
+horizon, quantile output at [0.1, 0.5, 0.9].
 
-  * Covariate design. The TFT's defining property is that it separates inputs
-    that are known in advance from inputs that are only observed. We exploit
-    that directly: the campus event calendar (home football games) is declared
-    `time_varying_known_categoricals`, so at prediction time the decoder can
-    attend to a game seven days out. Weather and the incident history are
-    `time_varying_unknown_*`, since neither is knowable in advance. This split
-    is the mechanism behind the whole novelty claim, and it is the part a
-    history-only model structurally cannot express.
-  * A single series with an explicit COVID regime. The 2020 level shift
-    (5.13 -> 2.55 incidents/day) is passed as a static-free time-varying known
-    feature plus a recovery ramp, rather than being left for the model to
-    absorb as noise.
-  * Quantile output at [0.1, 0.5, 0.9] via QuantileLoss, matching the
-    proposal's requirement of a predicted range rather than a point estimate.
+The adaptation that matters: the event calendar goes in as known-future, so the
+decoder can attend to a home game a week out. Weather and incident history are
+observed-only. A history-only model cannot express that distinction.
 
-Reference:
-  Lim, B., Arik, S. O., Loeff, N., & Pfister, T. (2021). Temporal Fusion
-  Transformers for interpretable multi-horizon time series forecasting.
-  International Journal of Forecasting, 37(4), 1748-1764.
+Lim, B., Arik, S. O., Loeff, N., & Pfister, T. (2021). Temporal Fusion
+Transformers for interpretable multi-horizon time series forecasting.
+International Journal of Forecasting, 37(4), 1748-1764.
 """
 import argparse
 import sys
@@ -40,8 +26,7 @@ from splits import chronological_split, load_daily, write_predictions
 
 warnings.filterwarnings("ignore")
 
-# Known in advance: calendar structure and the event schedule. These are the
-# covariates a dispatcher genuinely has in hand a week out.
+# Known in advance: what a dispatcher actually has in hand a week out.
 KNOWN_REALS = [
     "time_idx", "day_of_year", "week_of_year", "covid_recovery",
 ]
@@ -50,15 +35,14 @@ KNOWN_CATEGORICALS = [
     "is_summer_session", "is_in_semester", "is_break", "is_covid",
     "ev_football", "ev_move_in", "ev_commencement", "ev_any", "is_fall_saturday",
 ]
-# Observed only: cannot be used for the future decoder window.
+# Observed only: unavailable in the decoder window.
 UNKNOWN_REALS = [
     "temp_max_f", "temp_min_f", "temp_mean_f", "precip_in", "snowfall_in",
     "wind_max_mph",
 ]
 
 
-# The event columns, isolated so the ablation can drop exactly these and
-# nothing else.
+# Isolated so the ablation drops exactly these.
 EVENT_CATEGORICALS = ["ev_football", "ev_move_in", "ev_commencement", "ev_any",
                       "is_fall_saturday"]
 
@@ -69,10 +53,8 @@ def build_datasets(daily: pd.DataFrame, cfg, use_events: bool = True):
 
     known_categoricals = list(KNOWN_CATEGORICALS)
     if not use_events:
-        # Ablation: identical architecture, identical calendar and weather
-        # inputs, but the event schedule removed. This isolates the
-        # contribution of the covariate the novelty claim rests on, rather
-        # than comparing the TFT against a different model class.
+        # Same architecture and inputs, event schedule removed. Isolates the
+        # covariate rather than comparing across model classes.
         known_categoricals = [c for c in known_categoricals
                               if c not in EVENT_CATEGORICALS]
 
@@ -105,9 +87,8 @@ def build_datasets(daily: pd.DataFrame, cfg, use_events: bool = True):
         allow_missing_timesteps=False,
     )
 
-    # Validation and test reuse the training schema exactly (same encoders and
-    # normalizer), and include the encoder context that precedes each split so
-    # the first forecastable day is not lost.
+    # Reuse the training schema (same encoders and normalizer) and carry the
+    # encoder context preceding each split.
     validation = TimeSeriesDataSet.from_dataset(
         training, df.iloc[: n_val_end], predict=False, stop_randomization=True,
         min_prediction_idx=n_train,
@@ -136,7 +117,7 @@ def main():
 
     import lightning.pytorch as pl
     import torch
-    from lightning.pytorch.callbacks import EarlyStopping
+    from lightning.pytorch.callbacks import EarlyStopping, ModelCheckpoint
     from pytorch_forecasting import TemporalFusionTransformer
     from pytorch_forecasting.metrics import QuantileLoss
 
@@ -168,12 +149,22 @@ def main():
     print(f"  {tft.size() / 1e3:.1f}k parameters")
 
     max_epochs = args.max_epochs or mcfg["max_epochs"]
+    ckpt_dir = Path(cfg["paths"]["results_dir"]) / "checkpoints" / name
+    # EarlyStopping stops but does not restore best weights; without this we
+    # would predict with the final (overfit) epoch. Selection is on val_loss
+    # only -- the test span never chooses an epoch.
+    checkpoint = ModelCheckpoint(
+        dirpath=str(ckpt_dir), filename="best", monitor="val_loss", mode="min",
+        save_top_k=1, save_last=False,
+    )
     trainer = pl.Trainer(
         max_epochs=max_epochs,
         accelerator="auto",
         gradient_clip_val=mcfg["gradient_clip_val"],
-        callbacks=[EarlyStopping(monitor="val_loss", patience=mcfg["patience"],
-                                mode="min")],
+        callbacks=[
+            EarlyStopping(monitor="val_loss", patience=mcfg["patience"], mode="min"),
+            checkpoint,
+        ],
         enable_progress_bar=True,
         enable_model_summary=False,
         logger=False,
@@ -183,7 +174,17 @@ def main():
     t0 = time.perf_counter()
     trainer.fit(tft, train_dataloaders=train_loader, val_dataloaders=val_loader)
     train_seconds = time.perf_counter() - t0
-    print(f"  trained in {train_seconds:.1f}s over {trainer.current_epoch + 1} epochs")
+    last_epoch = trainer.current_epoch + 1
+
+    best_path = checkpoint.best_model_path
+    if best_path:
+        best_val = float(checkpoint.best_model_score)
+        tft = TemporalFusionTransformer.load_from_checkpoint(best_path)
+        print(f"  trained {last_epoch} epochs in {train_seconds:.1f}s; "
+              f"restored best checkpoint (val_loss={best_val:.4f})")
+    else:
+        print(f"  trained {last_epoch} epochs in {train_seconds:.1f}s "
+              f"(no checkpoint written; using final weights)")
 
     # --- predict the test span -------------------------------------------------
     t0 = time.perf_counter()
@@ -214,7 +215,7 @@ def main():
     pd.DataFrame([{
         "model": name, "train_seconds": round(train_seconds, 2),
         "inference_seconds": round(infer_seconds, 2),
-        "epochs": trainer.current_epoch + 1,
+        "epochs": last_epoch,
         "parameters": int(tft.size()),
     }]).to_csv(Path(cfg["paths"]["results_dir"]) / f"{name}_timings.csv", index=False)
 
@@ -223,7 +224,7 @@ def main():
         interp_raw = tft.predict(test_loader, mode="raw", return_x=True)
         interp = tft.interpret_output(interp_raw.output, reduction="sum")
         _save_importances(tft, interp, cfg, name)
-    except Exception as exc:  # interpretation is a nice-to-have, not the deliverable
+    except Exception as exc:  # interpretation is optional
         print(f"  [warn] could not extract interpretation: {exc}")
 
     ckpt = Path(cfg["paths"]["results_dir"]) / f"{name}_model.ckpt"
@@ -232,7 +233,7 @@ def main():
 
 
 def _save_importances(tft, interp, cfg, name):
-    """Persist encoder/decoder variable importances and the attention curve."""
+    """Save variable importances and the attention curve."""
     import torch
 
     out_dir = Path(cfg["paths"]["results_dir"])
@@ -249,8 +250,7 @@ def _save_importances(tft, interp, cfg, name):
             "static_variables": tft.static_variables,
         }[block]
         total = float(weights.sum()) or 1.0
-        # NB: do not bind the loop variable to `name` -- it would shadow the
-        # run name used for the output filenames below.
+        # Don't bind to `name`: it would shadow the run name used below.
         for var_name, w in zip(names, weights):
             frames.append({"block": block, "variable": var_name,
                            "importance": float(w) / total})

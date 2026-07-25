@@ -1,6 +1,9 @@
+*.ckpt
+*.pyc
+.DS_Store
 .venv/
 IF_Venv/
 __pycache__/
-*.pyc
-.DS_Store
+checkpoints/
 lightning_logs/
+results/checkpoints/

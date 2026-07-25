@@ -1,32 +1,22 @@
 """
 Build the campus event calendar (`data/events.csv`) used as known-future covariates.
 
-Provenance: Maryland Terrapins home football dates were transcribed from the
-per-season Wikipedia schedule tables
-(https://en.wikipedia.org/wiki/YYYY_Maryland_Terrapins_football_team) for the
-2017-2025 seasons, which is the full span of the incident log. Home venue is
-Capital One Field at Maryland Stadium, renamed SECU Stadium in 2022. Away and
-neutral-site games are excluded: they draw no crowd to College Park and so
-should carry no local policing load.
+Home football dates transcribed from the per-season Wikipedia schedule tables
+(en.wikipedia.org/wiki/YYYY_Maryland_Terrapins_football_team) for 2017-2025.
+Away and neutral games are excluded: they draw no crowd to College Park.
 
-Two 2020 home games (Ohio State on 11-14 and Michigan State on 11-21) were
-cancelled for COVID-19 and are therefore NOT event days. 2020 games were also
-played under spectator restrictions, so the season contributes only two home
-dates. This is handled correctly rather than by assuming the published
-preseason schedule was played.
+Two 2020 home games (11-14, 11-21) were cancelled for COVID and are not event
+days, so that season contributes only two dates.
 
-Note on why real dates matter over a "fall Saturday" proxy. Measured, not
-assumed: the proxy captures only 45 of the 55 home games, missing 10 (six
-Friday games, three August openers, and 2020-12-12), while marking 72 non-game
-fall Saturdays as event days. The effect sizes separate cleanly -- real home
-game days average 10.85 incidents, non-game fall Saturdays 6.11, and all other
-days 4.46. Using the real calendar raises the measured event lift from +76%
-(proxy) to +143%.
+Why real dates beat a fall-Saturday proxy, measured: the proxy catches 45 of
+55 games, misses 10 (six Fridays, three August openers, one December), and
+falsely flags 72 non-game fall Saturdays. Game days average 10.85 incidents,
+non-game fall Saturdays 6.11, all other days 4.46 -- a +143% lift against
++76% for the proxy.
 
-Move-in and commencement are intentionally left out. We could not verify exact
-dates for all nine years from a citable source, and inventing them would
-contaminate the covariate the entire novelty claim rests on. The schema carries
-the columns so a teammate can supply them later.
+Move-in and commencement are omitted: we could not verify nine years of dates
+from a citable source, and inventing them would contaminate the covariate the
+claim rests on. The schema keeps the columns.
 """
 import argparse
 import sys
@@ -37,12 +27,12 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config import load_config
 
-# Home games only, by season. Verified against Wikipedia season schedule tables.
+# Home games only, by season.
 HOME_FOOTBALL = {
     2017: ["09-09", "09-23", "10-14", "10-28", "11-11", "11-25"],
     2018: ["09-15", "09-22", "10-13", "10-27", "11-03", "11-17"],
     2019: ["08-31", "09-07", "09-27", "10-19", "11-02", "11-23"],
-    # COVID-shortened season; the two cancelled home games are excluded.
+    # COVID-shortened; the two cancelled home games are excluded.
     2020: ["10-30", "12-12"],
     2021: ["09-04", "09-11", "09-25", "10-01", "10-30", "11-06", "11-20"],
     2022: ["09-03", "09-17", "10-01", "10-08", "10-22", "11-19", "11-26"],

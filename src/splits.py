@@ -1,13 +1,9 @@
-"""Chronological splits and the shared prediction/metric contract.
+"""Chronological splits and the shared prediction contract.
 
-Every model -- baseline or neural -- writes its forecasts to
-`results/predictions/<model>.csv` with identical columns:
-
-    origin_date, target_date, horizon, actual, q10, q50, q90
-
-`evaluate.py` then scores every file the same way, so no model gets an
-advantage from a differently-shaped evaluation. Point-forecast models simply
-set all three quantile columns from their residual distribution.
+Every model writes results/predictions/<model>.csv with the same columns:
+origin_date, target_date, horizon, actual, q10, q50, q90. evaluate.py then
+scores each file identically, so no model benefits from a differently-shaped
+evaluation.
 """
 from pathlib import Path
 
@@ -23,10 +19,10 @@ def load_daily(cfg) -> pd.DataFrame:
 
 
 def chronological_split(daily: pd.DataFrame, train_frac: float, val_frac: float):
-    """Earliest train_frac / next val_frac / remainder test, by time order.
+    """Earliest train_frac / next val_frac / remainder test.
 
-    Returns integer boundary positions (n_train, n_val_end) rather than copies
-    so callers can slice with the encoder context that precedes each split.
+    Returns boundary positions, not copies, so callers can slice with the
+    encoder context preceding each split.
     """
     n = len(daily)
     n_train = int(n * train_frac)
@@ -44,12 +40,10 @@ def split_frames(daily: pd.DataFrame, train_frac: float, val_frac: float):
 
 
 def rolling_origins(daily: pd.DataFrame, test_start_pos: int, horizon: int):
-    """Yield forecast origins whose full `horizon` window lies in the test span.
+    """Yield origins whose full horizon window lies in the test span.
 
     An origin is the last day of known history; the model predicts
-    origin+1 .. origin+horizon. Origins run so that every predicted day falls
-    at or after test_start_pos, giving a rolling-origin evaluation rather than
-    a single lucky window.
+    origin+1..origin+horizon. Rolling origin, not a single lucky window.
     """
     n = len(daily)
     first_origin = max(test_start_pos - 1, 0)
@@ -70,12 +64,11 @@ def write_predictions(rows, path: str, horizon: int) -> pd.DataFrame:
 
 
 def residual_quantiles_by_horizon(errors: pd.DataFrame, quantiles) -> dict:
-    """Empirical residual quantiles per horizon, fitted on validation only.
+    """Empirical residual quantiles per horizon, from validation only.
 
-    Point-forecast baselines have no native uncertainty. Rather than exclude
-    them from the pinball-loss comparison (which would flatter the neural
-    model), we give them calibrated intervals from their own validation
-    residuals -- the standard fix, and the fairest available benchmark.
+    Point baselines have no native uncertainty. Excluding them from the
+    pinball comparison would flatter the TFT, so they get intervals from their
+    own validation residuals instead.
     """
     out = {}
     for h, grp in errors.groupby("horizon"):

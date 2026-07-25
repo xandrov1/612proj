@@ -1,19 +1,10 @@
-"""
-Fetch daily weather for College Park, MD as past-observed covariates.
+"""Fetch daily weather for College Park as past-observed covariates.
 
-Source note (important for the writeup): the proposal named NOAA's Climate Data
-Online for station KCGS (College Park Airport). NOAA CDO requires a per-user API
-token that cannot be committed to a shared repo without leaking a credential,
-which would break the "grader clones and runs one line" requirement. We
-therefore pull the equivalent daily series from the Open-Meteo Historical
-Weather API, which is keyless, and which serves ERA5 reanalysis interpolated to
-a coordinate. Coordinates are those of College Park Airport (KCGS), so the
-series is the same location the proposal specified, from a different provider.
-
-Reanalysis is appropriate here: we need a consistent daily record over nine
-years, and ERA5 has no station-outage gaps. Weather enters the model as a
-past-observed covariate; at true inference time a forecast would stand in,
-exactly as the proposal describes.
+The proposal named NOAA CDO at station KCGS. CDO needs a per-user API token,
+which can't ship in a shared repo without leaking a credential and would break
+one-command reproduction. We pull the same daily series from Open-Meteo
+(keyless, ERA5 reanalysis) at the KCGS coordinates -- same location, different
+provider. Reanalysis also avoids station-outage gaps over nine years.
 """
 import argparse
 import sys
@@ -26,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config import load_config
 
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
-# College Park Airport (KCGS) -- the station named in the proposal.
+# College Park Airport (KCGS), the station named in the proposal.
 KCGS_LAT, KCGS_LON = 38.9806, -76.9222
 DAILY_VARS = [
     "temperature_2m_max",

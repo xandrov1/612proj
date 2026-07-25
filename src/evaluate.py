@@ -1,17 +1,11 @@
-"""
-Stage 6: score every model on identical rows and emit results/metrics.csv.
+"""Score every model on identical rows and write results/metrics.csv.
 
-Metrics, matching the proposal's validation plan:
-  MAE / RMSE          accuracy of the median forecast
-  pinball loss        probabilistic quality of the [0.1, 0.5, 0.9] interval
-  MAE on event days   event sensitivity -- the case the baselines should fail
-  event lift error    predicted vs observed event-day increase
-  coverage            share of actuals inside the 80% interval (calibration)
-  runtime             efficiency, from the per-model timing files
+Metrics follow the proposal's validation plan: MAE and RMSE on the median,
+pinball loss on the interval, MAE restricted to event days, predicted vs
+observed event lift, 80% interval coverage, and runtime.
 
-Fairness guard: models are reduced to the intersection of their
-(target_date, horizon) keys before scoring. If any model contributed rows the
-others lack, it is reported so the trimming is visible rather than silent.
+Models are first reduced to the intersection of their (target_date, horizon)
+keys. Any trimming is printed rather than done silently.
 """
 import argparse
 import sys
@@ -24,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config import load_config
 from splits import load_daily
 
-# Presentation order: baselines first, then the neural models.
+# Baselines first, then the neural models.
 MODEL_ORDER = ["seasonal_naive", "holt_winters", "sarimax", "tft_no_events", "tft"]
 DISPLAY_NAMES = {
     "seasonal_naive": "Seasonal naive (same day last week)",
@@ -36,7 +30,7 @@ DISPLAY_NAMES = {
 
 
 def pinball_loss(actual, quantile_preds: dict) -> float:
-    """Mean pinball (quantile) loss averaged over the predicted quantiles."""
+    """Mean pinball loss, averaged over the predicted quantiles."""
     losses = []
     for q, pred in quantile_preds.items():
         diff = actual - pred
@@ -53,7 +47,7 @@ def load_predictions(pred_dir: Path) -> dict:
 
 
 def align_models(preds: dict) -> tuple[dict, list]:
-    """Restrict every model to the shared set of (target_date, horizon) keys."""
+    """Restrict all models to the shared (target_date, horizon) keys."""
     keyed = {
         name: set(zip(df["target_date"], df["horizon"])) for name, df in preds.items()
     }
@@ -99,7 +93,7 @@ def score(name: str, df: pd.DataFrame, event_dates: set, quantiles, timings: dic
         row["mae_event_days"] = float(np.mean(np.abs(err[is_event])))
         row["mae_non_event_days"] = float(np.mean(np.abs(err[~is_event])))
         row["bias_event_days"] = float(np.mean(err[is_event]))
-        # Event sensitivity: does the model reproduce the observed jump?
+        # Does the model reproduce the observed jump?
         obs_lift = float(actual[is_event].mean() - actual[~is_event].mean())
         pred_lift = float(median[is_event].mean() - median[~is_event].mean())
         row["observed_event_lift"] = obs_lift
@@ -176,7 +170,7 @@ def main():
 
 
 def _write_markdown_table(metrics: pd.DataFrame, path: Path, quantiles):
-    """Paste-ready table for the report."""
+    """Markdown table for the report."""
     lines = [
         "### Forecast accuracy, 7-day horizon, rolling origin over the test span",
         "",

@@ -1,15 +1,11 @@
-"""
-Stage 2/3: turn the raw incident log into a daily modeling table.
+"""Build the daily modeling table from the raw incident log.
 
-One row per calendar date over the full scraped span, zero-filled on days with
-no incidents (199 such days in the 2019-2026 pull, so they are real zeros, not
-missing data). Grouping is on `report_date`, which parses 100% clean;
-`date_occurred` is dirty (52 unparseable values, backdated reports to 1986).
+One zero-filled row per calendar date (222 days genuinely had no incidents).
+Grouped on report_date, which parses clean; date_occurred has 52 unparseable
+values and backdated reports to 1986.
 
-Also left-joins the campus event calendar as known-future covariates. If
-`data/events.csv` is absent, the event columns fall back to calendar-derived
-proxies and the table records which mode was used, so the real file can be
-dropped in later and the pipeline rerun with no code change.
+Joins the event calendar as known-future covariates, falling back to calendar
+proxies if events.csv is absent so the real file can drop in later.
 """
 import argparse
 import sys
@@ -21,19 +17,10 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config import load_config, set_seeds
 
-# ---------------------------------------------------------------------------
-# Crime type buckets
-# ---------------------------------------------------------------------------
-# Four coarse buckets, chosen to partition all 72 normalized crime types.
-# Per-category daily forecasting is infeasible at this volume (Theft is the
-# densest single type at 0.70/day, and everything below rank 10 is under
-# 0.1/day), so the modeling target is the daily total and these buckets are
-# reported as secondary series only.
-#
-# Violent/person offenses are deliberately folded into `other` rather than
-# given their own bucket: Assault runs ~0.04/day and Robbery ~0.002/day, far
-# below daily forecastable resolution. Splitting them out would produce an
-# almost-always-zero series.
+# Four buckets partitioning all 74 crime types. Per-category daily forecasting
+# is infeasible here (Theft, the densest, is 0.70/day), so the target is the
+# daily total and these are descriptive only. Violent offenses fold into
+# `other`: Assault is ~0.04/day, which would be an all-zero series.
 BUCKET_RULES = {
     "medical_welfare": [
         "Injured/Sick Person", "Emergency Petition", "Check on the Welfare",
@@ -54,14 +41,9 @@ BUCKET_RULES = {
 RESIDUAL_BUCKET = "other"
 BUCKET_COLUMNS = list(BUCKET_RULES) + [RESIDUAL_BUCKET]
 
-# ---------------------------------------------------------------------------
-# Academic calendar
-# ---------------------------------------------------------------------------
-# Approximate UMD term boundaries by (month, day). These are proxies, not
-# registrar-published dates -- they are accurate to within about a week and are
-# used only as coarse regime flags. The brief's verified figures show the
-# in-semester effect is large enough (5.75 vs 3.17 incidents/day) that
-# week-level boundary error does not threaten the signal.
+# Approximate UMD term boundaries, not registrar dates -- good to about a week
+# and used only as coarse regime flags. The in-semester effect (5.75 vs 3.17
+# incidents/day) is large enough that week-level error doesn't threaten it.
 FALL_START, FALL_END = (8, 25), (12, 20)
 SPRING_START, SPRING_END = (1, 25), (5, 20)
 SUMMER_START, SUMMER_END = (5, 21), (8, 24)
@@ -74,14 +56,12 @@ def _between(dates: pd.Series, start, end) -> pd.Series:
 
 
 def normalize_crime_type(s: pd.Series) -> pd.Series:
-    """Collapse internal whitespace runs and trim.
+    """Collapse whitespace runs and trim.
 
-    The raw log contains irregular whitespace -- in the 2017-2026 pull exactly
-    one label, 'Check on the  Welfare', carries a double space. Verified: no
-    two raw labels collapse onto each other, so this canonicalizes spelling
-    (74 types before and after) rather than merging distinct categories. It is
-    kept because the site's labels are hand-entered and a future pull could
-    introduce a true single/double-spaced pair.
+    One label ('Check on the  Welfare') has a double space. No two raw labels
+    collapse onto each other, so this canonicalizes spelling rather than
+    merging categories -- 74 types either way. Kept because the site's labels
+    are hand-entered.
     """
     return s.fillna("Unknown").str.strip().str.replace(r"\s+", " ", regex=True)
 
@@ -120,7 +100,7 @@ def build_daily_frame(incidents: pd.DataFrame) -> pd.DataFrame:
         .reindex(columns=BUCKET_COLUMNS, fill_value=0)
     )
 
-    # Reindex onto a gap-free daily calendar; absent days are true zeros.
+    # Absent days are true zeros, not missing data.
     full_index = pd.date_range(totals.index.min(), totals.index.max(), freq="D")
     daily = (
         pd.concat([totals, buckets], axis=1)
@@ -153,8 +133,8 @@ def add_calendar_features(daily: pd.DataFrame, covid_start, covid_end) -> pd.Dat
     daily["is_in_semester"] = (in_fall | in_spring).astype(int)
     daily["is_break"] = (~(in_fall | in_spring | in_summer)).astype(int)
 
-    # COVID as an explicit level shift, plus a slow recovery ramp so the model
-    # can separate the 2020 collapse from the gradual return to baseline.
+    # Explicit level shift plus a recovery ramp, so the 2020 collapse and the
+    # gradual return to baseline are separable.
     covid_start = pd.Timestamp(covid_start)
     covid_end = pd.Timestamp(covid_end)
     daily["is_covid"] = ((d >= covid_start) & (d <= covid_end)).astype(int)
@@ -170,15 +150,12 @@ def add_calendar_features(daily: pd.DataFrame, covid_start, covid_end) -> pd.Dat
 def attach_events(daily: pd.DataFrame, events_csv: str) -> tuple[pd.DataFrame, str]:
     """Left-join the event calendar as known-future binary features.
 
-    Returns (frame, mode) where mode is 'calendar' when a real events.csv was
-    joined and 'proxy' when the fallback was used. Event columns are always
-    present with the same names either way, so downstream stages are identical.
+    Returns (frame, mode): 'calendar' if events.csv was joined, 'proxy' if the
+    fallback was used. Column names are identical either way.
     """
     d = daily["date"]
 
-    # Proxy always computed: it is both the fallback and a useful extra feature.
-    # Fall Saturdays average 7.62 incidents vs 4.33 on all other days (+76%),
-    # which is the effect a real home-game calendar should sharpen.
+    # Always computed: serves as both fallback and an extra feature.
     daily["is_fall_saturday"] = (
         (daily["day_of_week"] == 5) & d.dt.month.isin([9, 10, 11])
     ).astype(int)
@@ -188,8 +165,8 @@ def attach_events(daily: pd.DataFrame, events_csv: str) -> tuple[pd.DataFrame, s
 
     if not path.exists():
         print(f"  [events] {path.name} not found -- using calendar proxies")
-        # Fall Saturday stands in for a home football game; the other event
-        # types have no defensible proxy and stay zero rather than invented.
+        # Fall Saturday stands in for a game day. The other types have no
+        # defensible proxy, so they stay zero rather than being invented.
         daily["ev_football"] = daily["is_fall_saturday"]
         daily["ev_move_in"] = 0
         daily["ev_commencement"] = 0
@@ -239,10 +216,9 @@ WEATHER_COLUMNS = ["temp_max_f", "temp_min_f", "temp_mean_f",
 def attach_weather(daily: pd.DataFrame, weather_csv: Path) -> tuple[pd.DataFrame, str]:
     """Left-join daily weather as past-observed covariates.
 
-    Weather is *observed*, not known-future: at true inference time a forecast
-    would substitute, as the proposal describes. Keeping it out of the
-    known-future block is what makes the event-calendar comparison honest --
-    only the calendar is genuinely knowable in advance.
+    Observed, not known-future: at inference a forecast would substitute. Only
+    the calendar is genuinely knowable in advance, and keeping that line clean
+    is what makes the event comparison meaningful.
     """
     if not weather_csv.exists():
         print(f"  [weather] {weather_csv.name} not found -- continuing without it")
@@ -259,8 +235,7 @@ def attach_weather(daily: pd.DataFrame, weather_csv: Path) -> tuple[pd.DataFrame
         print(f"  [weather] {n_missing} days missing; forward/back filling")
         daily[WEATHER_COLUMNS] = daily[WEATHER_COLUMNS].ffill().bfill()
     daily["has_weather"] = 1
-    # Derived flags: precipitation and cold are the plausible mechanisms for
-    # suppressing outdoor activity, so give the model them directly.
+    # Rain and cold are the plausible suppressors of outdoor activity.
     daily["is_rainy"] = (daily["precip_in"] > 0.1).astype(int)
     daily["is_freezing"] = (daily["temp_min_f"] < 32).astype(int)
     print(f"  [weather] joined {weather_csv.name} ({len(WEATHER_COLUMNS)} columns)")
@@ -299,7 +274,7 @@ def main():
           f"max {daily.total_incidents.max()}, "
           f"{int((daily.total_incidents == 0).sum())} zero days")
 
-    # Sanity check the effect the whole project rests on.
+    # Sanity-check the effect the project rests on.
     if daily["ev_football"].sum() > 0:
         on = daily.loc[daily.ev_football == 1, "total_incidents"].mean()
         off = daily.loc[daily.ev_football == 0, "total_incidents"].mean()

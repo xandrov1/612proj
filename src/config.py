@@ -11,12 +11,12 @@ DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config.yaml"
 
 
 def load_config(path=None) -> dict:
-    """Read config.yaml and resolve every path relative to the project root."""
+    """Read config.yaml, resolving paths against the project root."""
     path = Path(path) if path else DEFAULT_CONFIG_PATH
     with open(path, "r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
-    # Resolve the declared paths so scripts work from any working directory.
+    # So scripts work from any working directory.
     for section, keys in [
         ("scrape", ["raw_csv"]),
         ("data", ["raw_csv", "events_csv", "daily_csv"]),
@@ -29,7 +29,7 @@ def load_config(path=None) -> dict:
 
 
 def set_seeds(seed: int) -> None:
-    """Fix every RNG we touch so runs are reproducible."""
+    """Fix every RNG we touch."""
     os.environ["PYTHONHASHSEED"] = str(seed)
     random.seed(seed)
     np.random.seed(seed)
@@ -38,6 +38,6 @@ def set_seeds(seed: int) -> None:
 
         torch.manual_seed(seed)
         torch.cuda.manual_seed_all(seed)
-        torch.use_deterministic_algorithms(False)  # some TFT kernels lack determinism
+        torch.use_deterministic_algorithms(False)  # some TFT kernels aren't
     except ImportError:
-        pass  # torch is not needed by the scrape/build stages
+        pass  # not needed by the scrape/build stages
