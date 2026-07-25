@@ -7,12 +7,22 @@ Pulls monthly incident tables from:
 Each incident spans two <tr> rows in the table body:
   Row 1: case number | date occurred | report date | crime type | disposition
   Row 2: single <td> (often colspan) containing just the location text
+
+Verified against the live site: one table per month page, no pagination, and
+data rows == location rows exactly for every month sampled 2017-2026.
+Month pages spill across boundaries (the Apr 2022 page carries two 05/01
+report dates); this is expected and is handled downstream by grouping on the
+parsed report_date rather than on the page the row came from.
+
+Months with no data (2016-12 and earlier) return HTTP 200 with no table, so
+they are caught by the `table is None` branch, not by the status-code guard.
 """
 import time
 import csv
 import requests
 from bs4 import BeautifulSoup
 from datetime import date
+from pathlib import Path
 
 BASE_URL = "https://umpd.umd.edu/statistics-reports/daily-crime-and-incident-logs/{year}/{month:02d}"
 HEADERS = {"User-Agent": "Mozilla/5.0 (research scraper; MSML612 project)"} # User agent
@@ -65,7 +75,8 @@ def fetch_month(year: int, month: int, session: requests.Session):
     return incidents
 
 
-def scrape_range(start_year: int, start_month: int, end_year: int, end_month: int, out_path: str):
+def scrape_range(start_year: int, start_month: int, end_year: int, end_month: int,
+                 out_path: str, sleep_seconds: float = 1.0):
     session = requests.Session() # Passed to every call of fetch_month
     all_incidents = [] # Master incident list
 
@@ -82,11 +93,12 @@ def scrape_range(start_year: int, start_month: int, end_year: int, end_month: in
             m = 1
             y += 1
 
-        time.sleep(1)  # be polite to the server
+        time.sleep(sleep_seconds)  # be polite to the server
 
     # Write incidents to .csv
     if all_incidents:
         fieldnames = ["case_number", "date_occurred", "report_date", "crime_type", "disposition", "location"]
+        Path(out_path).parent.mkdir(parents=True, exist_ok=True)
         with open(out_path, "w", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fieldnames=fieldnames)
             writer.writeheader()
@@ -96,7 +108,24 @@ def scrape_range(start_year: int, start_month: int, end_year: int, end_month: in
         print("No incidents scraped.")
 
 
-if __name__ == "__main__":
+def main():
+    """Scrape the range declared in config.yaml (2017-01 through the current month)."""
+    from config import load_config
+
+    cfg = load_config()["scrape"]
     today = date.today()
-    # Site's earliest available month is 2019-01 per the index page
-    scrape_range(2019, 1, today.year, today.month, "umpd_incidents_raw.csv")
+    end_year = cfg.get("end_year") or today.year
+    end_month = cfg.get("end_month") or today.month
+
+    scrape_range(
+        cfg["start_year"],
+        cfg["start_month"],
+        end_year,
+        end_month,
+        cfg["raw_csv"],
+        sleep_seconds=cfg.get("sleep_seconds", 1.0),
+    )
+
+
+if __name__ == "__main__":
+    main()

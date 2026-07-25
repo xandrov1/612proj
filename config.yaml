@@ -1,0 +1,68 @@
+# MSML612 project configuration.
+# Every tunable lives here so no pipeline stage carries magic numbers.
+
+seed: 612
+
+scrape:
+  # Real coverage of the UMPD daily crime log starts 2017-01. Earlier months
+  # return HTTP 200 with no table on the page, so they are detected by the
+  # `table is None` check rather than by status code.
+  start_year: 2017
+  start_month: 1
+  # End month defaults to the current month when left null.
+  end_year: null
+  end_month: null
+  sleep_seconds: 1.0
+  raw_csv: data/umpd_incidents_raw.csv
+
+data:
+  raw_csv: data/umpd_incidents_raw.csv
+  events_csv: data/events.csv
+  daily_csv: data/daily_incidents.csv
+  # report_date is the modeling date: it parses 100% clean, whereas
+  # date_occurred has 52 unparseable values and backdated reports to 1986.
+  date_column: report_date
+  # COVID enters the model as an explicit level shift, not as noise:
+  # 2019 averaged 5.13 incidents/day, 2020 only 2.55.
+  covid_start: 2020-03-16
+  covid_end: 2021-08-31
+
+# Chronological split: earliest 70% train, next 15% validation, most recent 15% test.
+split:
+  train_frac: 0.70
+  val_frac: 0.15
+
+model:
+  target: total_incidents
+  encoder_days: 90
+  horizon_days: 7
+  quantiles: [0.1, 0.5, 0.9]
+  # Temporal Fusion Transformer hyperparameters (Lim et al. 2021).
+  hidden_size: 32
+  attention_head_size: 4
+  dropout: 0.15
+  hidden_continuous_size: 16
+  learning_rate: 0.01
+  batch_size: 64
+  max_epochs: 40
+  patience: 6
+  gradient_clip_val: 0.1
+
+lstm:
+  # Fallback quantile LSTM, used if the TFT will not converge in time.
+  hidden_size: 64
+  num_layers: 2
+  dropout: 0.15
+  learning_rate: 0.003
+  batch_size: 64
+  max_epochs: 60
+  patience: 10
+
+baselines:
+  seasonal_period: 7
+  holt_winters_seasonal_periods: 7
+
+paths:
+  results_dir: results
+  metrics_csv: results/metrics.csv
+  predictions_dir: results/predictions
