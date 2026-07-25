@@ -1,2 +1,2 @@
 model,train_seconds,inference_seconds,epochs,parameters
-tft,238.11,1.27,15,102973
+tft,280.75,0.79,15,102973

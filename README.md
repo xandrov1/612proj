@@ -8,6 +8,25 @@ seasonal naive forecast, Holt-Winters, and SARIMA. The question is whether a
 model that can attend over a schedule of upcoming events beats the
 history-only tools departments actually use — particularly on event days.
 
+## Result
+
+| Model | MAE | RMSE | Pinball | MAE (event days) |
+|---|---|---|---|---|
+| Seasonal naive | 2.972 | 3.876 | 0.914 | 4.429 |
+| Holt-Winters | 2.240 | 2.926 | 0.705 | 4.786 |
+| SARIMA(1,0,1)(1,0,1,7) | 2.199 | 2.910 | 0.698 | 5.474 |
+| TFT, event calendar ablated | 2.112 | 2.857 | 0.682 | 5.030 |
+| **TFT with event calendar** | **2.090** | **2.802** | **0.662** | **2.648** |
+
+The TFT wins on every metric, and on event days it cuts error by 52% against
+the best classical baseline. It recovers +6.51 of the observed +7.17
+incident/day event-day surge; no baseline recovers more than +2.64. Removing
+only the event columns from an otherwise identical model raises event-day error
+by 47%, so the calendar and not the architecture is doing that work.
+
+Caveat stated up front: the event-day figures rest on 49 forecasts from 7 home
+games, and all numbers are a single seed. See [RESULTS.md](RESULTS.md).
+
 ## Reproduce everything with one command
 
 Requires Python 3.11 (`pytorch-forecasting` 1.8 has no wheels for 3.13).
