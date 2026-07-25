@@ -1,0 +1,2 @@
+model,train_seconds,inference_seconds,epochs,parameters
+tft_no_events,166.31,0.89,12,98630

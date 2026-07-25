@@ -1,0 +1,4 @@
+model,fit_predict_seconds
+seasonal_naive,0.08
+holt_winters,98.76
+sarimax,16.91

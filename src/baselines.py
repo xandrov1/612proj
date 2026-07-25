@@ -188,7 +188,15 @@ def run_sarimax(daily, cfg):
         if origin_pos > n_train - 1:
             res = res.append(series[origin_pos:origin_pos + 1], refit=False)
         preds = forecast_at(res, origin_pos)
-        bucket = recs_val if origin_pos < n_val_end - horizon else recs_test
+        # Bucket exactly as run_baseline does, so every model is scored on an
+        # identical set of (origin, horizon) pairs. Origins in the gap between
+        # the two windows are advanced through but not scored.
+        if origin_pos >= n_val_end - 1:
+            bucket = recs_test
+        elif origin_pos < n_val_end - horizon:
+            bucket = recs_val
+        else:
+            continue
         for h in range(1, horizon + 1):
             tgt = origin_pos + h
             bucket.append({
