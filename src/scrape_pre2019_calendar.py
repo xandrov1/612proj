@@ -16,7 +16,7 @@ import json
 import os
 
 URL = "https://provost.umd.edu/calendar/archived"
-TARGET_LABELS = ["2018-2019 Academic Calendar", "2017-2018 Academic Calendar"]
+TARGET_LABELS = ["2018-2019 Academic Calendar", "2017-2018 Academic Calendar", "2016-2017 Academic Calendar"]
 
 # Labels in document order -- used as boundary markers to slice each year's
 # section out of the full page text dump.

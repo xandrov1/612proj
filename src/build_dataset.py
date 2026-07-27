@@ -41,19 +41,6 @@ BUCKET_RULES = {
 RESIDUAL_BUCKET = "other"
 BUCKET_COLUMNS = list(BUCKET_RULES) + [RESIDUAL_BUCKET]
 
-# Approximate UMD term boundaries, not registrar dates -- good to about a week
-# and used only as coarse regime flags. The in-semester effect (5.75 vs 3.17
-# incidents/day) is large enough that week-level error doesn't threaten it.
-FALL_START, FALL_END = (8, 25), (12, 20)
-SPRING_START, SPRING_END = (1, 25), (5, 20)
-SUMMER_START, SUMMER_END = (5, 21), (8, 24)
-
-
-def _between(dates: pd.Series, start, end) -> pd.Series:
-    """True where (month, day) falls in [start, end] within the same year."""
-    md = list(zip(dates.dt.month, dates.dt.day))
-    return pd.Series([start <= x <= end for x in md], index=dates.index)
-
 
 def normalize_crime_type(s: pd.Series) -> pd.Series:
     """Collapse whitespace runs and trim.
@@ -123,15 +110,9 @@ def add_calendar_features(daily: pd.DataFrame, covid_start, covid_end) -> pd.Dat
     daily["week_of_year"] = d.dt.isocalendar().week.astype(int)
     daily["is_weekend"] = (daily["day_of_week"] >= 5).astype(int)
 
-    # Academic term regime flags (approximate; see module comment).
-    in_fall = _between(d, FALL_START, FALL_END)
-    in_spring = _between(d, SPRING_START, SPRING_END)
-    in_summer = _between(d, SUMMER_START, SUMMER_END)
-    daily["is_fall_term"] = in_fall.astype(int)
-    daily["is_spring_term"] = in_spring.astype(int)
-    daily["is_summer_session"] = in_summer.astype(int)
-    daily["is_in_semester"] = (in_fall | in_spring).astype(int)
-    daily["is_break"] = (~(in_fall | in_spring | in_summer)).astype(int)
+    # Academic term flags (is_fall_term, is_spring_term, is_summer_session,
+    # is_in_semester, is_break) are now set in attach_academic_calendar(),
+    # from the precise provost-calendar-derived table, not approximated here.
 
     # Explicit level shift plus a recovery ramp, so the 2020 collapse and the
     # gradual return to baseline are separable.
@@ -209,6 +190,68 @@ def attach_events(daily: pd.DataFrame, events_csv: str) -> tuple[pd.DataFrame, s
     return daily, "calendar"
 
 
+# Academic-period labels that represent a break (no classes in session).
+# Used to derive is_break precisely from the joined calendar table, rather
+# than the old month/day approximation.
+BREAK_LABELS = {
+    "winter_break", "summer_break", "spring_break",
+    "thanksgiving_break", "fall_break",
+}
+
+
+def attach_academic_calendar(daily: pd.DataFrame, calendar_csv: Path) -> tuple[pd.DataFrame, str]:
+    """Left-join the precise academic calendar as known-future covariates.
+
+    The semester calendar is published a year+ in advance, same category as
+    the event calendar (known future, not observed). Replaces the hardcoded
+    month/day term windows that used to live in add_calendar_features() --
+    those were accurate to about a week; this is exact, sourced from
+    provost.umd.edu/calendar (2019 on) and the archived pre-2019 pages.
+
+    Adds:
+      academic_period  -- raw categorical (in_session, finals_fall, etc.),
+                           the actual known-future feature for TFT
+      term              -- fall/winter/spring/summer, covering every day
+      is_fall_term, is_spring_term, is_summer_session, is_winter_term
+                        -- one-hot versions of `term`, for the baselines
+                           and for readability
+      is_in_semester    -- fall or spring AND not on a break day (finals/
+                           reading days count as in-semester; breaks don't)
+      is_break          -- academic_period is one of the break labels
+    """
+    if not calendar_csv.exists():
+        print(f"  [calendar] {calendar_csv.name} not found -- academic term flags unavailable")
+        daily["academic_period"] = "unknown"
+        daily["term"] = "unknown"
+        for col in ["is_fall_term", "is_spring_term", "is_summer_session",
+                    "is_winter_term", "is_in_semester", "is_break"]:
+            daily[col] = 0
+        return daily, "absent"
+
+    cal = pd.read_csv(calendar_csv, parse_dates=["date"])
+    daily = daily.merge(cal[["date", "academic_period", "term"]], on="date", how="left")
+
+    n_missing = int(daily["term"].isna().sum())
+    if n_missing:
+        print(f"  [calendar] {n_missing} days not covered by the calendar table "
+              f"(outside 2017-08-27 to 2026-07-31) -- left as NaN")
+
+    daily["is_fall_term"] = (daily["term"] == "fall").astype(int)
+    daily["is_spring_term"] = (daily["term"] == "spring").astype(int)
+    daily["is_summer_session"] = (daily["term"] == "summer").astype(int)
+    daily["is_winter_term"] = (daily["term"] == "winter").astype(int)
+
+    daily["is_break"] = daily["academic_period"].isin(BREAK_LABELS).astype(int)
+    daily["is_in_semester"] = (
+        daily["term"].isin(["fall", "spring"]) & ~daily["is_break"].astype(bool)
+    ).astype(int)
+
+    print(f"  [calendar] joined {calendar_csv.name} "
+          f"({daily['academic_period'].nunique()} academic_period labels, "
+          f"{daily['term'].nunique()} terms)")
+    return daily, "calendar"
+
+
 WEATHER_COLUMNS = ["temp_max_f", "temp_min_f", "temp_mean_f",
                    "precip_in", "snowfall_in", "wind_max_mph"]
 
@@ -261,6 +304,8 @@ def main():
     daily, mode = attach_events(daily, dcfg["events_csv"])
     weather_csv = Path(dcfg["raw_csv"]).parent / "weather_daily.csv"
     daily, wx_mode = attach_weather(daily, weather_csv)
+    calendar_csv = Path(dcfg["raw_csv"]).parent / "umd_academic_calendar.csv"
+    daily, cal_mode = attach_academic_calendar(daily, calendar_csv)
 
     out = Path(dcfg["daily_csv"])
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -268,7 +313,7 @@ def main():
 
     span = f"{daily['date'].min():%Y-%m-%d} to {daily['date'].max():%Y-%m-%d}"
     print(f"\nWrote {out} -- {len(daily):,} days ({span})")
-    print(f"  events: {mode}, weather: {wx_mode}, {daily.shape[1]} columns")
+    print(f"  events: {mode}, weather: {wx_mode}, calendar: {cal_mode}, {daily.shape[1]} columns")
     print(f"  mean {daily.total_incidents.mean():.2f}/day, "
           f"median {daily.total_incidents.median():.0f}, "
           f"max {daily.total_incidents.max()}, "
@@ -280,6 +325,12 @@ def main():
         off = daily.loc[daily.ev_football == 0, "total_incidents"].mean()
         n = int(daily.ev_football.sum())
         print(f"  home football days (n={n}): {on:.2f}/day vs {off:.2f} otherwise "
+              f"({(on / off - 1) * 100:+.0f}%)")
+
+    if daily["is_in_semester"].sum() > 0:
+        on = daily.loc[daily.is_in_semester == 1, "total_incidents"].mean()
+        off = daily.loc[daily.is_in_semester == 0, "total_incidents"].mean()
+        print(f"  in-semester days: {on:.2f}/day vs {off:.2f} on break/summer "
               f"({(on / off - 1) * 100:+.0f}%)")
 
 

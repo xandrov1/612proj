@@ -14,8 +14,28 @@ import pandas as pd
 from datetime import date, timedelta
 
 periods = [
+
+    # ---- Spring/Summer 2017 (backfill for the Jan-Aug 2017 gap) ----
+    ("2017-01-01", "2017-01-02", "winter_break"),  # tail of Dec 2016, before data range but needed for continuity
+    ("2017-01-03", "2017-01-23", "winter_term"),
+    ("2017-01-16", "2017-01-16", "mlk_day"),
+    ("2017-01-24", "2017-01-24", "winter_break"),
+    ("2017-01-25", "2017-01-25", "first_day_spring"),
+    ("2017-03-19", "2017-03-26", "spring_break"),
+    ("2017-05-12", "2017-05-12", "reading_day"),
+    ("2017-05-13", "2017-05-19", "finals_spring"),
+    ("2017-05-20", "2017-05-29", "summer_break"),
+    ("2017-05-30", "2017-06-16", "summer_i"),
+    ("2017-06-17", "2017-06-18", "summer_break"),
+    ("2017-06-19", "2017-07-07", "summer_i"),
+    ("2017-07-04", "2017-07-04", "independence_day"),
+    ("2017-07-08", "2017-07-09", "summer_break"),
+    ("2017-07-10", "2017-07-28", "summer_ii"),
+    ("2017-07-29", "2017-07-30", "summer_break"),
+    ("2017-07-31", "2017-08-18", "summer_ii"),
+
     # ---- Fall 2017 - Summer 2018 ----
-    ("2017-08-27", "2017-08-27", "summer_break"),  # 1-day gap before data's first fall term
+    ("2017-08-19", "2017-08-27", "summer_break"),  
     ("2017-08-28", "2017-08-28", "first_day_fall"),
     ("2017-09-04", "2017-09-04", "labor_day"),
     ("2017-11-22", "2017-11-26", "thanksgiving_break"),
@@ -197,6 +217,7 @@ periods = [
     ("2025-12-12", "2025-12-12", "reading_day"),
     ("2025-12-15", "2025-12-20", "finals_fall"),  # duplicate Dec 13 line removed
     ("2025-12-21", "2026-01-01", "winter_break"),
+    ("2026-01-02", "2026-01-04", "winter_break"),
     ("2026-01-05", "2026-01-23", "winter_term"),
     ("2026-01-19", "2026-01-19", "mlk_day"),
     ("2026-01-24", "2026-01-25", "winter_break"),
@@ -207,13 +228,15 @@ periods = [
     ("2026-05-19", "2026-05-31", "summer_break"),
     ("2026-06-01", "2026-06-18", "summer_i"),
     ("2026-06-19", "2026-06-19", "juneteenth"),
+    ("2026-06-20", "2026-06-21", "summer_break"),
     ("2026-06-22", "2026-07-10", "summer_i"),
     ("2026-07-03", "2026-07-03", "independence_day"),
+    ("2026-07-11", "2026-07-12", "summer_break"),
     ("2026-07-13", "2026-07-31", "summer_ii"),  # only through data end (2026-07-31)
 ]
 
 # Build full daily backbone
-start_date = date(2017, 8, 27)
+start_date = date(2017, 1, 1)
 end_date = date(2026, 7, 31)
 all_days = pd.date_range(start_date, end_date, freq="D")
 df = pd.DataFrame({"date": all_days})
@@ -223,7 +246,43 @@ for start_str, end_str, label in periods:
     mask = (df["date"] >= pd.Timestamp(start_str)) & (df["date"] <= pd.Timestamp(end_str))
     df.loc[mask, "academic_period"] = label
 
+# Derive a `term` column (fall/winter/spring/summer) covering every day, not
+# just the special ones -- academic_period alone can't tell "regular Tuesday
+# in October" apart from "regular Tuesday in March" (both just "in_session").
+# This replaces the hardcoded month/day approximation that used to live in
+# build_dataset.py's add_calendar_features(). Derived from boundaries already
+# present in `periods` above, so nothing needed re-transcribing:
+#   - "first_day_fall"  -> term becomes "fall" from that date on
+#   - "first_day_spring" -> term becomes "spring" from that date on
+#   - day after "finals_fall" ends   -> term becomes "winter"
+#   - day after "finals_spring" ends -> term becomes "summer"
+term_markers = []
+for start_str, end_str, label in periods:
+    if label == "first_day_fall":
+        term_markers.append((start_str, "fall"))
+    elif label == "first_day_spring":
+        term_markers.append((start_str, "spring"))
+    elif label == "finals_fall":
+        next_day = (pd.Timestamp(end_str) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+        term_markers.append((next_day, "winter"))
+    elif label == "finals_spring":
+        next_day = (pd.Timestamp(end_str) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+        term_markers.append((next_day, "summer"))
+
+term_markers.sort()  # chronological, so later markers correctly overwrite earlier ranges
+
+df["term"] = pd.NA
+for marker_date, term in term_markers:
+    df.loc[df["date"] >= pd.Timestamp(marker_date), "term"] = term
+
+# Days before the very first marker (2017-01-01 to 2017-01-24) predate any
+# transition; academic_period for these is winter_break/winter_term, so
+# "winter" is the correct fallback here.
+df["term"] = df["term"].fillna("winter")
+
 df["date"] = df["date"].dt.strftime("%Y-%m-%d")
 df.to_csv("../data/umd_academic_calendar.csv", index=False)
 print(f"Wrote {len(df)} rows to umd_academic_calendar.csv")
 print(df["academic_period"].value_counts())
+print()
+print(df["term"].value_counts())

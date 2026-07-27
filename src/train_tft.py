@@ -23,6 +23,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config import load_config, set_seeds
 from splits import chronological_split, load_daily, write_predictions
+from pytorch_forecasting.data import NaNLabelEncoder
 
 warnings.filterwarnings("ignore")
 
@@ -32,7 +33,7 @@ KNOWN_REALS = [
 ]
 KNOWN_CATEGORICALS = [
     "day_of_week", "month", "is_weekend", "is_fall_term", "is_spring_term",
-    "is_summer_session", "is_in_semester", "is_break", "is_covid",
+    "is_summer_session", "is_winter_term", "is_in_semester", "is_break", "is_covid", "academic_period",
     "ev_football", "ev_move_in", "ev_commencement", "ev_any", "is_fall_saturday",
 ]
 # Observed only: unavailable in the decoder window.
@@ -81,6 +82,7 @@ def build_datasets(daily: pd.DataFrame, cfg, use_events: bool = True):
         time_varying_known_categoricals=known_categoricals,
         time_varying_unknown_reals=[target] + UNKNOWN_REALS,
         target_normalizer=GroupNormalizer(groups=["series"], transformation=None),
+        categorical_encoders={c: NaNLabelEncoder(add_nan=True) for c in known_categoricals},
         add_relative_time_idx=True,
         add_target_scales=True,
         add_encoder_length=False,
