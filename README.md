@@ -32,7 +32,9 @@ python3.11 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/b
 ```
 
 Takes about 12 minutes on an M-series Mac and prints `results/metrics.csv` at the
-end. `--skip-scrape` uses the CSV in `data/`; drop it to re-scrape UMPD.
+end. `--skip-scrape` uses the CSV in `data/`; drop it to re-scrape UMPD. GPU
+training isn't bit-deterministic, so TFT numbers vary a little run to run —
+within the seed spread in the table above; the ranking doesn't change.
 
 Individual stages:
 
