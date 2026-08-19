@@ -72,16 +72,17 @@ seed runs; this finding rests on one representative run, not the full sweep.
 
 ## Precise calendar vs. the original approximation
 
-Master's `tft` model was not calendar-free — `add_calendar_features()`
+The earlier `tft` model was not calendar-free — `add_calendar_features()`
 already computed `is_fall_term`, `is_spring_term`, `is_summer_session`,
 `is_in_semester` and `is_break` from hardcoded month/day windows (e.g. fall
-assumed to run Aug 25 - Dec 20 every year, accurate to about a week). This
-branch replaces those approximations with exact per-year dates transcribed
-from provost.umd.edu/calendar and its archive (2017-2026), and adds two
-columns master did not have: `academic_period` (the specific label —
-`finals_fall`, `thanksgiving_break`, etc.) and `is_winter_term`.
+assumed to run Aug 25 - Dec 20 every year, accurate to about a week). The
+current pipeline replaces those approximations with exact per-year dates
+transcribed from provost.umd.edu/calendar and its archive (2017-2026), and
+adds two columns the old version did not have: `academic_period` (the
+specific label — `finals_fall`, `thanksgiving_break`, etc.) and
+`is_winter_term`. A one-run comparison at the time of the switch:
 
-| Metric | Master (approximate calendar, 1 run) | This branch (precise + 2 new columns, 1 run) |
+| Metric | Approximate calendar (1 run) | Precise + 2 new columns (1 run) |
 |---|---|---|
 | MAE | 2.090 | 2.033 |
 | RMSE | 2.802 | 2.676 |
@@ -97,7 +98,10 @@ independently is the broader claim this comparison was trying to support —
 that having calendar knowledge at all, precise or approximate, produces a
 real and reproducible event-day advantage. It does not by itself establish
 that precision (vs. the older approximation) was the specific driver of any
-change in either direction.
+change in either direction. These two runs are historical; the canonical
+`tft` row in `results/metrics.csv` is a later seed-612 run of the precise-
+calendar pipeline (MAE 2.158, event-day MAE 2.207), kept because its
+checkpoint, predictions and figures all come from the same run.
 
 ## A methodological correction worth reporting
 
