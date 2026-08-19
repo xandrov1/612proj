@@ -46,6 +46,7 @@ Individual stages:
 .venv/bin/python src/train_tft.py --no-events   # ablation
 .venv/bin/python src/evaluate.py         # metrics
 .venv/bin/python src/figures.py          # figures (--dark for slides)
+.venv/bin/python src/demo.py             # 7-day forecast from any date, no retraining
 ```
 
 Settings are in `config.yaml`. The 5-seed sweep behind the reported TFT numbers is
