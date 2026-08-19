@@ -1,40 +1,40 @@
 # Forecasting UMPD incident volume with a Temporal Fusion Transformer
 
-MSML612 — Claude Belizaire, Andrew Liu, Alessandro Vivaldi
+MSML612 interim project — Claude Belizaire, Andrew Liu, Alessandro Vivaldi
 
-Forecasts daily police incident counts at UMD seven days out. The point is that
-the model gets the campus event calendar as an input it knows *in advance*, so it
-can see a home football game coming. Baselines only get history.
+Predicts how many police incidents UMD will have each day for the next week. The
+model gets the campus event calendar as an input it knows ahead of time, so it can
+see a home football game coming. The baselines only get past counts.
 
 ## Results
+
+Both TFT variants were trained on 5 seeds; baselines are deterministic.
 
 | Model | MAE | RMSE | Pinball | MAE on event days |
 |---|---|---|---|---|
 | Seasonal naive | 2.97 | 3.88 | 0.914 | 4.43 |
 | Holt-Winters | 2.24 | 2.93 | 0.705 | 4.79 |
 | SARIMA(1,0,1)(1,0,1,7) | 2.20 | 2.91 | 0.698 | 5.47 |
-| TFT, event calendar removed | 2.11 | 2.86 | 0.682 | 5.03 |
-| **TFT with event calendar** | **2.09** | **2.80** | **0.662** | **2.65** |
+| TFT, calendar removed (5 seeds) | 2.12 ± 0.05 | 2.85 ± 0.07 | 0.676 ± 0.015 | 5.52 ± 0.61 |
+| **TFT with calendar (5 seeds)** | **2.08 ± 0.01** | **2.76 ± 0.03** | **0.660 ± 0.007** | **3.58 ± 0.84** |
 
-The TFT wins everywhere, and on event days it cuts error by 52% against the best
-classical baseline. Removing only the event columns from the same model raises
-event-day error by 47%, so it's the calendar doing the work, not the architecture.
+On event days the calendar model beats the best classical baseline by 35% and beats
+its own no-calendar ablation in all 5 seed pairings, so the calendar is doing the
+work rather than the architecture. Per-seed numbers and the full breakdown are in
+[RESULTS.md](RESULTS.md).
 
-Caveat: event-day numbers come from 49 forecasts over 7 games, single seed. More
-in [RESULTS.md](RESULTS.md).
+## Running it
 
-## Run it
-
-Needs Python 3.11 (`pytorch-forecasting` has no 3.13 wheels).
+Python 3.11 (`pytorch-forecasting` has no 3.13 wheels).
 
 ```bash
 python3.11 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/python run_all.py --skip-scrape
 ```
 
-About 12 minutes on an M-series Mac. `--skip-scrape` uses the committed CSV;
-drop it to re-scrape the site. Ends by printing `results/metrics.csv`.
+Takes about 12 minutes on an M-series Mac and prints `results/metrics.csv` at the
+end. `--skip-scrape` uses the CSV in `data/`; drop it to re-scrape UMPD.
 
-Stages run on their own too:
+Individual stages:
 
 ```bash
 .venv/bin/python src/umpd_scraper.py     # scrape incidents
@@ -48,73 +48,56 @@ Stages run on their own too:
 .venv/bin/python src/figures.py          # figures (--dark for slides)
 ```
 
-Settings live in `config.yaml`. Seed is 612, set in `src/config.py`.
+Settings are in `config.yaml`. The 5-seed sweep behind the reported TFT numbers is
+`src/run_seed_sweep.bat` (or run `train_tft.py --seed N --name tft_seedN` and the
+`--no-events` twin for seeds 1-5, then `evaluate.py`).
 
 ## Data
 
-| Source | What | Size |
-|---|---|---|
-| [UMPD daily crime logs](https://umpd.umd.edu/statistics-reports/daily-crime-and-incident-logs) | Incidents | 15,929, Jan 2017 – Jul 2026 |
-| Wikipedia Maryland Terrapins season pages | Home games | 55 |
-| Open-Meteo (ERA5) at KCGS | Temp, precip, snow, wind | 3,491 days |
+15,929 incidents from the [UMPD daily crime logs](https://umpd.umd.edu/statistics-reports/daily-crime-and-incident-logs),
+Jan 2017 through Jul 2026, plus 55 home football games from Wikipedia season pages
+daily weather from Open-Meteo at College Park Airport, and an exact per-year academic
+calendar (term dates, breaks, finals) transcribed from provost.umd.edu
+(`src/build_academic_calendar.py`). `data/daily_incidents.csv` is one row per day —
+3,491 days, 38 columns, zero-filled on the 222 days with no incidents.
 
-`data/daily_incidents.csv` is one row per day: 3,491 days, 35 columns, zero-filled
-(222 days really had no incidents).
+A few choices worth knowing about:
 
-Decisions worth knowing:
+- Days are bucketed by `report_date`, not `date_occurred`, which has 52 unparseable
+  values and backdated reports going to 1986. Nothing was dropped.
+- We forecast total volume, not per-category. Theft is the densest single type at
+  0.70/day and everything past rank 10 is under 0.1/day, so those series are mostly
+  zeros. The four coarse buckets stay as descriptive columns.
+- COVID is an explicit level shift: 2019 averaged 5.13 incidents/day, 2020 averaged 2.55.
+- Weather is past-observed, not known-future. Only the calendar is genuinely knowable
+  in advance, and keeping that honest is the whole point of the comparison.
+- Weather comes from Open-Meteo rather than NOAA CDO, which needs a per-user API
+  token we can't commit. Same location.
+- No move-in or commencement dates — we couldn't find a citable source covering all
+  nine years, and guessing would corrupt the covariate the whole project rests on.
 
-- **`report_date`, not `date_occurred`.** `date_occurred` has 52 unparseable
-  values and backdated reports to 1986. Nothing was dropped.
-- **Total volume only, not per-category.** The proposal wanted per-category. Theft
-  is the densest type at 0.70/day and everything past rank 10 is under 0.1/day, so
-  those series are almost all zeros. Four coarse buckets are kept as descriptive
-  columns.
-- **COVID is an explicit level shift.** 2019 averaged 5.13/day, 2020 averaged 2.55.
-- **Weather is past-observed, not known-future.** Only the calendar is genuinely
-  knowable ahead of time, and keeping that line honest is the whole comparison.
-- **Weather from Open-Meteo, not NOAA CDO.** CDO needs a per-user token, which
-  can't ship in a shared repo. Same location, different provider.
-- **No move-in or commencement dates.** We couldn't verify them for all nine years
-  from a citable source, and making them up would poison the main covariate.
+We use real game dates rather than a "fall Saturday" proxy because the proxy misses
+10 games and wrongly flags 72 Saturdays. Home games average 10.85 incidents/day,
+non-game fall Saturdays 6.11, everything else 4.43 — so real dates put the event
+lift at +143% instead of +76%.
 
-### Why real game dates instead of "fall Saturday"
+## Model and evaluation
 
-A fall-Saturday proxy catches 45 of 55 games, misses 10, and wrongly flags 72
-Saturdays with no game. The groups separate cleanly:
+`src/train_tft.py` adapts the Temporal Fusion Transformer (Lim et al., 2021) using
+`pytorch-forecasting`: 90-day encoder, 7-day horizon, quantiles [0.1, 0.5, 0.9] with
+`QuantileLoss`, 103k parameters. The event calendar goes in as
+`time_varying_known_categoricals` so the decoder can attend to a game a week out;
+incidents and weather are `time_varying_unknown_reals`. `--no-events` retrains the
+identical architecture with the event columns removed.
 
-| Day type | n | Mean/day |
-|---|---|---|
-| Home game | 55 | 10.85 |
-| Non-game fall Saturday | 72 | 6.11 |
-| Everything else | 3,364 | 4.43 |
+Split is chronological 70/15/15 with test starting 2025-02-15. Every origin in the
+test span produces a 7-day forecast, giving 3,626 scored forecasts per model.
+`src/evaluate.py` trims all models to the same `(target_date, horizon)` keys so no
+model gets an easier set of rows, and gives the point baselines intervals from their
+own validation residuals so pinball loss is fair to them.
 
-Real dates put the event lift at **+143%** against all non-game days, versus +76%
-for the proxy.
-
-## Model
-
-`src/train_tft.py` adapts the Temporal Fusion Transformer (Lim et al., 2021) via
-`pytorch-forecasting`. 90-day encoder, 7-day horizon, quantiles [0.1, 0.5, 0.9]
-with `QuantileLoss`, 103k parameters.
-
-The part that matters: the event calendar goes in as
-`time_varying_known_categoricals`, so the decoder can attend to a game seven days
-out. Incidents and weather are `time_varying_unknown_reals`. A history-only model
-can't express that.
-
-`--no-events` trains the identical architecture with only the event columns
-removed, which isolates the calendar's contribution.
-
-## Evaluation
-
-Chronological 70/15/15 split, test starts 2025-02-15. Every origin in the test
-span makes a 7-day forecast — 3,626 scored forecasts per model. `src/evaluate.py`
-trims all models to the same `(target_date, horizon)` keys so nothing gets an
-easier set of rows. Point baselines get intervals from their own validation
-residuals so pinball loss is fair to them too.
-
-Numbers in `results/metrics.csv`; interpretation and limitations in
-[RESULTS.md](RESULTS.md); sources in [REFERENCES.md](REFERENCES.md).
+Interpretation and limitations in [RESULTS.md](RESULTS.md), sources in
+[REFERENCES.md](REFERENCES.md).
 
 ## Layout
 
