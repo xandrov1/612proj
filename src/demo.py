@@ -1,13 +1,9 @@
-"""Live demo: forecast 7 days from a chosen origin with the trained TFT.
+"""Forecast 7 days from a chosen date with the trained TFT, no retraining.
 
-Loads the committed checkpoint (no training), feeds it the 90 days of history
-before --origin, and predicts the following week as P10/P50/P90 ranges. Prints
-the forecast next to what actually happened and pops a plot.
+    python src/demo.py --origin 2025-10-30
 
-    .venv/bin/python src/demo.py --origin 2025-10-30
-
-The default origin sits just before the Nov 1 2025 home football game, so the
-forecast shows the model raising its range for game day a week in advance.
+Default origin is just before the Nov 1 2025 home game, so the forecast shows
+the model raising its range for game day.
 """
 import argparse
 import sys
@@ -54,8 +50,7 @@ def main():
     print(f"Loading {ckpt}")
     tft = TemporalFusionTransformer.load_from_checkpoint(ckpt, map_location="cpu")
 
-    # Rebuild the training schema so encoders/normalizer match the checkpoint,
-    # then carve out one window: 90 days of history, predict the next 7.
+    # rebuild the training dataset so encoders match the checkpoint
     training, *_ = build_datasets(daily, cfg, use_events=True)
     window = daily.iloc[pos - enc + 1 : pos + 1 + hor].copy()
     window["series"] = "umpd"

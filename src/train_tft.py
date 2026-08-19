@@ -126,12 +126,11 @@ def main():
     from lightning.pytorch.callbacks import Callback, EarlyStopping, ModelCheckpoint
 
     class LossHistory(Callback):
-        """Collect per-epoch train/val loss for the loss-curve figure."""
+        # per-epoch train/val loss for the loss curve figure
         def __init__(self):
             self.rows = []
 
         def on_train_epoch_end(self, trainer, pl_module):
-            # runs after this epoch's validation, so both metrics are final
             m = trainer.callback_metrics
             self.rows.append({
                 "epoch": trainer.current_epoch,
@@ -168,6 +167,7 @@ def main():
     )
     print(f"  {tft.size() / 1e3:.1f}k parameters")
 
+    loss_history = LossHistory()
     max_epochs = args.max_epochs or mcfg["max_epochs"]
     ckpt_dir = Path(cfg["paths"]["results_dir"]) / "checkpoints" / name
     # EarlyStopping stops but does not restore best weights; without this we
@@ -184,7 +184,7 @@ def main():
         callbacks=[
             EarlyStopping(monitor="val_loss", patience=mcfg["patience"], mode="min"),
             checkpoint,
-            (loss_history := LossHistory()),
+            loss_history,
         ],
         enable_progress_bar=True,
         enable_model_summary=False,
@@ -253,8 +253,8 @@ def main():
     except Exception as exc:  # interpretation is optional
         print(f"  [warn] could not extract interpretation: {exc}")
 
-    # Copy the best checkpoint, not trainer.save_checkpoint(): the trainer
-    # still holds the final-epoch weights, which are not what predicted above.
+    # copy the best checkpoint; trainer.save_checkpoint() would write the
+    # final-epoch weights, not the ones that predicted above
     ckpt = Path(cfg["paths"]["results_dir"]) / f"{name}_model.ckpt"
     if best_path:
         shutil.copyfile(best_path, ckpt)
