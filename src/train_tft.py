@@ -12,6 +12,7 @@ Transformers for interpretable multi-horizon time series forecasting.
 International Journal of Forecasting, 37(4), 1748-1764.
 """
 import argparse
+import shutil
 import sys
 import time
 import warnings
@@ -122,7 +123,21 @@ def main():
 
     import lightning.pytorch as pl
     import torch
-    from lightning.pytorch.callbacks import EarlyStopping, ModelCheckpoint
+    from lightning.pytorch.callbacks import Callback, EarlyStopping, ModelCheckpoint
+
+    class LossHistory(Callback):
+        """Collect per-epoch train/val loss for the loss-curve figure."""
+        def __init__(self):
+            self.rows = []
+
+        def on_train_epoch_end(self, trainer, pl_module):
+            # runs after this epoch's validation, so both metrics are final
+            m = trainer.callback_metrics
+            self.rows.append({
+                "epoch": trainer.current_epoch,
+                "train_loss": float(m["train_loss_epoch"]) if "train_loss_epoch" in m else None,
+                "val_loss": float(m["val_loss"]) if "val_loss" in m else None,
+            })
     from pytorch_forecasting import TemporalFusionTransformer
     from pytorch_forecasting.metrics import QuantileLoss
 
@@ -169,6 +184,7 @@ def main():
         callbacks=[
             EarlyStopping(monitor="val_loss", patience=mcfg["patience"], mode="min"),
             checkpoint,
+            (loss_history := LossHistory()),
         ],
         enable_progress_bar=True,
         enable_model_summary=False,
@@ -180,6 +196,11 @@ def main():
     trainer.fit(tft, train_dataloaders=train_loader, val_dataloaders=val_loader)
     train_seconds = time.perf_counter() - t0
     last_epoch = trainer.current_epoch + 1
+
+    if loss_history.rows:
+        loss_path = Path(cfg["paths"]["results_dir"]) / f"{name}_loss_curve.csv"
+        pd.DataFrame(loss_history.rows).to_csv(loss_path, index=False)
+        print(f"  wrote {loss_path}")
 
     best_path = checkpoint.best_model_path
     if best_path:
@@ -232,8 +253,13 @@ def main():
     except Exception as exc:  # interpretation is optional
         print(f"  [warn] could not extract interpretation: {exc}")
 
+    # Copy the best checkpoint, not trainer.save_checkpoint(): the trainer
+    # still holds the final-epoch weights, which are not what predicted above.
     ckpt = Path(cfg["paths"]["results_dir"]) / f"{name}_model.ckpt"
-    trainer.save_checkpoint(ckpt)
+    if best_path:
+        shutil.copyfile(best_path, ckpt)
+    else:
+        trainer.save_checkpoint(ckpt)
     print(f"  checkpoint -> {ckpt.name}")
 
 

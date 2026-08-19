@@ -6,7 +6,7 @@
 | Holt-Winters (additive, weekly) | 2.240 | 2.925 | 0.705 | 4.786 | 82.0% |
 | SARIMA(1,0,1)(1,0,1,7) | 2.199 | 2.910 | 0.698 | 5.474 | 82.1% |
 | TFT without event calendar (ablation) | 2.249 | 2.906 | 0.710 | 4.771 | 72.9% |
-| TFT with event calendar | 2.033 | 2.676 | 0.651 | 2.861 | 77.7% |
+| TFT with event calendar | 2.158 | 2.873 | 0.694 | 2.207 | 73.7% |
 | tft_no_events_seed1 | 2.126 | 2.875 | 0.687 | 4.836 | 73.7% |
 | tft_no_events_seed2 | 2.190 | 2.958 | 0.691 | 5.976 | 75.9% |
 | tft_no_events_seed3 | 2.080 | 2.792 | 0.674 | 4.882 | 75.0% |

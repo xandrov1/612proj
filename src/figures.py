@@ -236,6 +236,28 @@ def fig_attention(results_dir: Path, out: Path):
     print(f"  {out.name}")
 
 
+def fig_loss_curve(results_dir: Path, out: Path):
+    hist = pd.read_csv(results_dir / "tft_loss_curve.csv")
+    fig, ax = plt.subplots(figsize=(6.4, 3.6))
+    ax.plot(hist["epoch"], hist["train_loss"], color=COLORS["tft"], lw=1.6,
+            marker="o", ms=3.5, label="Training loss")
+    ax.plot(hist["epoch"], hist["val_loss"], color=COLORS["baseline"], lw=1.6,
+            marker="o", ms=3.5, label="Validation loss")
+    best = hist["val_loss"].idxmin()
+    ax.axvline(hist.loc[best, "epoch"], color=COLORS["rule"], ls="--", lw=1)
+    ax.annotate(f"best checkpoint\n(epoch {hist.loc[best, 'epoch']:.0f})",
+                (hist.loc[best, "epoch"], hist.loc[best, "val_loss"]),
+                textcoords="offset points", xytext=(8, 12), fontsize=8,
+                color=COLORS["muted"])
+    ax.set_xlabel("Epoch")
+    ax.set_ylabel("Quantile loss")
+    ax.set_title("TFT training and validation loss")
+    ax.legend()
+    fig.savefig(out)
+    plt.close(fig)
+    print(f"  {out.name}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--config", default=None)
@@ -257,6 +279,7 @@ def main():
     fig_event_effect(daily, out_dir / "fig3_event_effect.png")
     fig_variable_importance(results_dir, out_dir / "fig4_variable_importance.png")
     fig_attention(results_dir, out_dir / "fig5_attention.png")
+    fig_loss_curve(results_dir, out_dir / "fig6_loss_curve.png")
 
 
 if __name__ == "__main__":

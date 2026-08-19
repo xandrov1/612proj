@@ -1,2 +1,2 @@
 model,train_seconds,inference_seconds,epochs,parameters
-tft,129.46,0.95,11,106538
+tft_losscurve,223.9,0.74,16,106538
