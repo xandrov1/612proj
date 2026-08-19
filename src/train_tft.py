@@ -110,12 +110,15 @@ def main():
     ap.add_argument("--no-events", action="store_true",
                     help="ablation: drop the event calendar, keep everything else")
     ap.add_argument("--name", default=None, help="output name (default tft)")
+    ap.add_argument("--seed", type=int, default=None,
+                    help="override config.yaml's fixed seed, for multi-seed runs")
     args = ap.parse_args()
     use_events = not args.no_events
     name = args.name or ("tft" if use_events else "tft_no_events")
 
     cfg = load_config(args.config)
-    set_seeds(cfg["seed"])
+    seed = args.seed if args.seed is not None else cfg["seed"]
+    set_seeds(seed)
 
     import lightning.pytorch as pl
     import torch

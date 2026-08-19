@@ -7,3 +7,7 @@ __pycache__/
 checkpoints/
 lightning_logs/
 results/checkpoints/
+results/predictions/*_seed*.csv
+results/*_seed*_variable_importance.csv
+results/*_seed*_attention.csv
+results/*_seed*_timings.csv
