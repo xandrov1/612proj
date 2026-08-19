@@ -160,6 +160,15 @@ def main():
 
     results_dir.mkdir(parents=True, exist_ok=True)
     out = Path(cfg["paths"]["metrics_csv"])
+    # Keep rows for models whose prediction files aren't present locally (the
+    # 5-seed sweep runs); otherwise a re-run silently drops them.
+    if out.exists():
+        prior = pd.read_csv(out)
+        kept = prior[~prior["model"].isin(metrics["model"])]
+        if len(kept):
+            print(f"  keeping {len(kept)} prior rows without local predictions "
+                  f"({', '.join(kept['model'])})")
+            metrics = pd.concat([metrics, kept], ignore_index=True)
     metrics.to_csv(out, index=False)
     print(f"\nWrote {out}")
 

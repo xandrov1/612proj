@@ -59,7 +59,8 @@ Settings are in `config.yaml`. The 5-seed sweep behind the reported TFT numbers 
 Jan 2017 through Jul 2026, plus 55 home football games from Wikipedia season pages
 daily weather from Open-Meteo at College Park Airport, and an exact per-year academic
 calendar (term dates, breaks, finals) transcribed from provost.umd.edu
-(`src/build_academic_calendar.py`). `data/daily_incidents.csv` is one row per day —
+(`src/build_academic_calendar.py` — its output CSV is committed, so `run_all.py`
+doesn't need to re-run it). `data/daily_incidents.csv` is one row per day —
 3,491 days, 38 columns, zero-filled on the 222 days with no incidents.
 
 A few choices worth knowing about:
