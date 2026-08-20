@@ -120,8 +120,8 @@ def main():
     fdates = [origin] + list(future["date"])
     ax.plot(fdates, np.concatenate([[last], q[:, 1]]), color="tab:blue", lw=2,
             marker="o", ms=4, label="TFT median")
-    ax.fill_between(fdates, np.concatenate([[last], q[:, 0]]),
-                    np.concatenate([[last], q[:, 2]]), color="tab:blue",
+    ax.fill_between(fdates, np.concatenate([[q[0, 0]], q[:, 0]]),
+                    np.concatenate([[q[0, 2]], q[:, 2]]), color="tab:blue",
                     alpha=0.2, lw=0, label="P10-P90 range")
     for _, row in future[future["ev_football"] == 1].iterrows():
         ax.axvline(row["date"], color="tab:pink", lw=2, alpha=0.8)
