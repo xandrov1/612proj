@@ -49,10 +49,15 @@ def main():
 
     from pytorch_forecasting import TemporalFusionTransformer, TimeSeriesDataSet
 
-    ckpt = args.ckpt or str(Path(cfg["paths"]["results_dir"]) / "tft_model.ckpt")
-    print(f"Loading {ckpt}")
-    tft = TemporalFusionTransformer.load_from_checkpoint(ckpt, map_location="cpu")
+    def step(msg):
+        print(f"{msg} ...", end=" ", flush=True)
 
+    ckpt = args.ckpt or str(Path(cfg["paths"]["results_dir"]) / "tft_model.ckpt")
+    step(f"[1/3] Loading trained model ({Path(ckpt).name})")
+    tft = TemporalFusionTransformer.load_from_checkpoint(ckpt, map_location="cpu")
+    print("done")
+
+    step(f"[2/3] Building input window: {enc} days of history up to {origin.date()}")
     # rebuild the training dataset so encoders match the checkpoint
     training, *_ = build_datasets(daily, cfg, use_events=True)
     window = daily.iloc[pos - enc + 1 : pos + 1 + hor].copy()
@@ -62,18 +67,39 @@ def main():
         window[c] = window[c].astype(str).astype("category")
     ds = TimeSeriesDataSet.from_dataset(training, window, predict=True,
                                         stop_randomization=True)
+    print("done")
+
+    step(f"[3/3] Forecasting the next {hor} days")
     raw = tft.predict(ds.to_dataloader(train=False, batch_size=1, num_workers=0),
                       mode="quantiles", return_x=True)
     q = np.asarray(raw.output)[0]  # (horizon, 3)
+    print("done")
 
     future = daily.iloc[pos + 1 : pos + 1 + hor]
-    print(f"\nForecast made on {origin.date()} for the next {hor} days:\n")
-    print(f"{'date':<12}{'day':<5}{'P10':>6}{'P50':>6}{'P90':>6}{'actual':>8}  event")
+    headers = ["date", "day", "P10", "P50", "P90", "actual", "event"]
+    rows = []
     for i, (_, row) in enumerate(future.iterrows()):
         ev = "HOME FOOTBALL GAME" if row["ev_football"] == 1 else ""
-        print(f"{str(row['date'].date()):<12}{row['date'].strftime('%a'):<5}"
-              f"{q[i,0]:>6.1f}{q[i,1]:>6.1f}{q[i,2]:>6.1f}"
-              f"{row['total_incidents']:>8.0f}  {ev}")
+        rows.append([str(row["date"].date()), row["date"].strftime("%a"),
+                     f"{q[i,0]:.1f}", f"{q[i,1]:.1f}", f"{q[i,2]:.1f}",
+                     f"{row['total_incidents']:.0f}", ev])
+    widths = [max(len(h), *(len(r[j]) for r in rows)) for j, h in enumerate(headers)]
+    right = {2, 3, 4, 5}  # numeric columns
+    def line(l, m, x):
+        return l + m.join("─" * (w + 2) for w in widths) + x
+    def fmt(cells):
+        out = []
+        for j, c in enumerate(cells):
+            out.append(" " + (c.rjust(widths[j]) if j in right else c.ljust(widths[j])) + " ")
+        return "│" + "│".join(out) + "│"
+
+    print(f"\nForecast made on {origin.date()}:\n")
+    print(line("┌", "┬", "┐"))
+    print(fmt(headers))
+    print(line("├", "┼", "┤"))
+    for r_ in rows:
+        print(fmt(r_))
+    print(line("└", "┴", "┘"))
 
     if args.no_plot:
         return
