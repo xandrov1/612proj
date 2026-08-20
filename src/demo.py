@@ -108,13 +108,15 @@ def main():
     import matplotlib.pyplot as plt
 
     hist = daily.iloc[pos - 20 : pos + 1]
+    # include the origin point so history and actual connect without a gap
+    actual = daily.iloc[pos : pos + 1 + hor]
     fig, ax = plt.subplots(figsize=(10, 5))
-    ax.plot(hist["date"], hist["total_incidents"], color="0.5", lw=1,
+    ax.plot(hist["date"], hist["total_incidents"], color="0.5", lw=1.2,
             marker=".", label="History")
-    ax.plot(future["date"], future["total_incidents"], color="black", lw=1.5,
-            marker="o", label="Actual")
+    ax.plot(actual["date"], actual["total_incidents"], color="black", lw=1.5,
+            marker="o", ms=4, label="Actual")
     ax.plot(future["date"], q[:, 1], color="tab:blue", lw=2, marker="o",
-            label="TFT median")
+            ms=4, label="TFT median")
     ax.fill_between(future["date"], q[:, 0], q[:, 2], color="tab:blue",
                     alpha=0.25, label="P10-P90")
     for _, row in future[future["ev_football"] == 1].iterrows():
@@ -124,6 +126,9 @@ def main():
     ax.axvline(origin, color="0.3", ls="--", lw=1)
     ax.set_title(f"7-day forecast from {origin.date()}")
     ax.set_ylabel("Incidents per day")
+    import matplotlib.dates as mdates
+    ax.xaxis.set_major_locator(mdates.DayLocator(interval=3))
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%b %d"))
     ax.legend(loc="upper left")
     fig.tight_layout()
     plt.show()
