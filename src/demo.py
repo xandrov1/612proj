@@ -115,15 +115,20 @@ def main():
             marker=".", label="History")
     ax.plot(actual["date"], actual["total_incidents"], color="black", lw=1.5,
             marker="o", ms=4, label="Actual")
-    ax.plot(future["date"], q[:, 1], color="tab:blue", lw=2, marker="o",
-            ms=4, label="TFT median")
-    ax.fill_between(future["date"], q[:, 0], q[:, 2], color="tab:blue",
-                    alpha=0.25, label="P10-P90")
+    # anchor the forecast at the last known point so it grows out of history
+    last = daily.iloc[pos]["total_incidents"]
+    fdates = [origin] + list(future["date"])
+    ax.plot(fdates, np.concatenate([[last], q[:, 1]]), color="tab:blue", lw=2,
+            marker="o", ms=4, label="TFT median")
+    ax.fill_between(fdates, np.concatenate([[last], q[:, 0]]),
+                    np.concatenate([[last], q[:, 2]]), color="tab:blue",
+                    alpha=0.2, lw=0, label="P10-P90 range")
     for _, row in future[future["ev_football"] == 1].iterrows():
         ax.axvline(row["date"], color="tab:pink", lw=2, alpha=0.8)
         ax.text(row["date"], ax.get_ylim()[1] * 0.95, " home game",
                 color="tab:pink", fontsize=9, va="top")
     ax.axvline(origin, color="0.3", ls="--", lw=1)
+    ax.set_xlim(hist["date"].iloc[0], future["date"].iloc[-1] + pd.Timedelta(hours=12))
     ax.set_title(f"7-day forecast from {origin.date()}")
     ax.set_ylabel("Incidents per day")
     import matplotlib.dates as mdates
