@@ -6,9 +6,12 @@ Default origin is just before the Nov 1 2025 home game, so the forecast shows
 the model raising its range for game day.
 """
 import argparse
+import logging
 import sys
 import warnings
 from pathlib import Path
+
+logging.disable(logging.ERROR)  # keep library log noise out of the demo output
 
 import numpy as np
 import pandas as pd
