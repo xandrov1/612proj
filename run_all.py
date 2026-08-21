@@ -1,8 +1,9 @@
 """
 End-to-end pipeline: scrape -> build -> baselines -> train -> evaluate -> figures.
 
-    python run_all.py              # full run, re-scrapes the site (~2 min of polite requests)
-    python run_all.py --skip-scrape  # reuse data/umpd_incidents_raw.csv
+    python run_all.py --pretrained   # score the shipped model, no training (~1 min)
+    python run_all.py --skip-scrape  # retrain everything from the committed data (~12 min)
+    python run_all.py                # same, but re-scrape the UMPD site first
 
 Every stage is a standalone script under src/ and can be run on its own; this
 file only sequences them so a grader can reproduce every number with one
@@ -38,7 +39,18 @@ def main():
     ap.add_argument("--skip-ablation", action="store_true",
                     help="skip the no-event-calendar TFT control run")
     ap.add_argument("--max-epochs", type=int, default=None)
+    ap.add_argument("--pretrained", action="store_true",
+                    help="skip training; evaluate the committed checkpoint and predictions")
     args = ap.parse_args()
+
+    if args.pretrained:
+        run("1/4  Build event calendar", "build_events.py")
+        run("2/4  Build daily modeling table", "build_dataset.py")
+        run("3/4  Evaluate all models", "evaluate.py")
+        run("4/4  Generate figures", "figures.py")
+        print(f"\nDone. Results in results/metrics.csv. Try the demo next:\n"
+              f"  {PY} src/demo.py")
+        return
 
     if not args.skip_scrape:
         run("1/7  Scrape UMPD incident logs (2017-01 to present)", "umpd_scraper.py")

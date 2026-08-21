@@ -1,4 +1,6 @@
 *.ckpt
+!results/tft_model.ckpt
+!results/tft_no_events_model.ckpt
 *.pyc
 .DS_Store
 .venv/
