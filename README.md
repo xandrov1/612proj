@@ -8,22 +8,37 @@ baselines only see past counts. Full writeup in [RESULTS.md](RESULTS.md).
 
 ## Quick start
 
-Needs Python 3.11.
+Requires Python 3.11.
 
-```bash
-./setup.sh                                   # setup.bat on Windows: creates .venv, installs requirements
-.venv/bin/python run_all.py --pretrained     # scores the shipped model + predictions, ~1 min
-.venv/bin/python src/demo.py                 # 7-day forecast from Oct 30 2025, prints a table and a plot
-```
+1. Create the environment and install dependencies:
 
-To retrain everything from the committed data (~12 min on an M-series Mac):
+   ```bash
+   ./setup.sh          # Windows: setup.bat
+   ```
 
-```bash
-.venv/bin/python run_all.py --skip-scrape
-```
+2. Reproduce the reported results from the trained model that ships in `results/` (about a minute, no training):
 
-Drop `--skip-scrape` to re-scrape UMPD first. GPU training isn't bit-deterministic,
-so retrained TFT numbers move a little but stay inside the seed spread below.
+   ```bash
+   .venv/bin/python run_all.py --pretrained
+   ```
+
+   Writes `results/metrics.csv` and the figures, including the loss curve (`results/fig6_loss_curve.png`).
+
+3. Run the demo, a 7-day forecast around a home football game:
+
+   ```bash
+   .venv/bin/python src/demo.py
+   ```
+
+4. To retrain the model from scratch instead (about 12 minutes):
+
+   ```bash
+   .venv/bin/python run_all.py --skip-scrape
+   ```
+
+   Drop `--skip-scrape` to re-scrape the UMPD site first. GPU training isn't
+   bit-deterministic, so retrained numbers move a little but stay inside the
+   seed spread below.
 
 ## Results
 
